@@ -1,7 +1,7 @@
-const Footer = ({ props = {}, editable = false }) => {
+const Footer = ({ props = {}, editable = false, transparent = false }) => {
   const links = Array.isArray(props.links) ? props.links : []
   return (
-    <footer className="px-8 py-8" style={{ background: props.bg || '#0f172a', color: props.color || '#e2e8f0' }}>
+    <footer className="px-8 py-8" style={{ background: transparent ? 'transparent' : props.bg || '#0f172a', color: props.color || '#e2e8f0' }}>
       <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 text-center">
         {links.length > 0 && (
           <nav className="flex flex-wrap items-center justify-center gap-4">

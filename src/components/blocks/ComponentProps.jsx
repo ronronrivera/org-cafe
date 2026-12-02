@@ -3,13 +3,35 @@ import { Trash2, Plus, Image as ImageIcon, Loader2 } from 'lucide-react'
 const L = 'text-xs font-medium text-slate-500'
 const I = 'w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
 
-const FileBtn = ({ onUpload, uploading, cb, children = 'Upload' }) => (
-  <label className="flex cursor-pointer items-center gap-1.5 text-xs text-slate-600">
+// Max images per gallery / carousel block.
+const MAX_BLOCK_IMAGES = 12
+
+const FileBtn = ({ onUpload, uploading, cb, multiple = false, disabled = false, children = 'Upload' }) => (
+  <label className={'flex items-center gap-1.5 text-xs text-slate-600 ' + (disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer')}>
     {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}
     <span className="rounded-md border border-slate-200 px-2 py-1 hover:bg-slate-50">{children}</span>
-    <input type="file" accept="image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0], cb)} />
+    <input
+      type="file"
+      accept="image/*"
+      multiple={multiple}
+      disabled={disabled || uploading}
+      className="hidden"
+      onChange={(e) => { const files = [...(e.target.files || [])]; e.target.value = ''; onUpload(multiple ? files : files[0], cb) }}
+    />
   </label>
 )
+
+// Gallery / carousel image list + multi-file "Add images" button.
+const ImageList = ({ images = [], set, onUploadMany, uploading }) => {
+  const left = MAX_BLOCK_IMAGES - images.length
+  return (
+    <>
+      <div className="grid grid-cols-3 gap-1.5">{images.map((src, idx) => (<div key={idx} className="relative"><img src={src} alt="" className="h-12 w-full rounded object-cover" /><button onClick={() => set({ images: images.filter((_, k) => k !== idx) })} className="absolute -right-1 -top-1 rounded-full bg-red-500 p-0.5 text-white"><Trash2 className="h-3 w-3" /></button></div>))}</div>
+      <FileBtn multiple disabled={left <= 0} onUpload={(files) => onUploadMany(files, left, (urls) => set({ images: [...images, ...urls] }))} uploading={uploading} children="Add images" />
+      <p className="text-[11px] text-slate-400">{images.length} / {MAX_BLOCK_IMAGES} images · you can pick several at once</p>
+    </>
+  )
+}
 
 const Color = ({ label, value, onChange }) => (
   <label><span className={L}>{label}</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={value || '#000000'} onChange={(e) => onChange(e.target.value)} /></label>
@@ -32,7 +54,8 @@ const Links = ({ links = [], set }) => (
 
 // One editor for every component block. `update(patch)` merges into props;
 // `onUpload(file, cb)` uploads an image then calls cb(url).
-const ComponentProps = ({ section, update, onUpload, uploading }) => {
+// `onUploadMany(files, max, cb)` uploads up to `max` images in turn, then calls cb(urls).
+const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading }) => {
   const p = section.props
   const set = (patch) => update(patch)
 
@@ -124,16 +147,14 @@ const ComponentProps = ({ section, update, onUpload, uploading }) => {
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Gallery</p>
           <label className="block"><span className={L}>Columns</span><input type="number" min="1" max="5" className={I + ' mt-1'} value={p.columns} onChange={(e) => set({ columns: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })} /></label>
-          <div className="grid grid-cols-3 gap-1.5">{(p.images || []).map((src, idx) => (<div key={idx} className="relative"><img src={src} alt="" className="h-12 w-full rounded object-cover" /><button onClick={() => set({ images: p.images.filter((_, k) => k !== idx) })} className="absolute -right-1 -top-1 rounded-full bg-red-500 p-0.5 text-white"><Trash2 className="h-3 w-3" /></button></div>))}</div>
-          <FileBtn onUpload={onUpload} uploading={uploading} cb={(url) => set({ images: [...(p.images || []), url] })} children="Add image" />
+          <ImageList images={p.images} set={set} onUploadMany={onUploadMany} uploading={uploading} />
         </div>
       )
     case 'carousel':
       return (
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Carousel</p>
-          <div className="grid grid-cols-3 gap-1.5">{(p.images || []).map((src, idx) => (<div key={idx} className="relative"><img src={src} alt="" className="h-12 w-full rounded object-cover" /><button onClick={() => set({ images: p.images.filter((_, k) => k !== idx) })} className="absolute -right-1 -top-1 rounded-full bg-red-500 p-0.5 text-white"><Trash2 className="h-3 w-3" /></button></div>))}</div>
-          <FileBtn onUpload={onUpload} uploading={uploading} cb={(url) => set({ images: [...(p.images || []), url] })} children="Add image" />
+          <ImageList images={p.images} set={set} onUploadMany={onUploadMany} uploading={uploading} />
           <label className="block"><span className={L}>Height</span><input type="number" className={I + ' mt-1'} value={p.height} onChange={(e) => set({ height: Number(e.target.value) || 200 })} /></label>
           <label className="block"><span className={L}>Auto-rotate (ms)</span><input type="number" className={I + ' mt-1'} value={p.interval} onChange={(e) => set({ interval: Number(e.target.value) || 3500 })} /></label>
           <label className="block"><span className={L}>Corner radius</span><input type="number" className={I + ' mt-1'} value={p.rounded} onChange={(e) => set({ rounded: Number(e.target.value) })} /></label>

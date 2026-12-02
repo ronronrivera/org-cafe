@@ -4,7 +4,7 @@ import {
   ArrowLeft, Save, ExternalLink, Loader2, Type, Heading1, Square, Image as ImageIcon, Film,
   Palette, Copy, ClipboardPaste, CopyPlus, Trash2, Bold, AlignLeft, AlignCenter, AlignRight, Plus,
   Undo2, Redo2, Move, Pen, Circle, Triangle, LayoutGrid, ChevronUp, ChevronDown, GalleryHorizontal, PanelTop,
-  PanelBottom, Sparkles, Megaphone, Images,
+  PanelBottom, Sparkles, Megaphone, Images, BringToFront, SendToBack, ArrowUp, ArrowDown,
 } from 'lucide-react'
 
 const COMPONENT_ICONS = { header: PanelTop, hero: Sparkles, text: Type, button: Square, cta: Megaphone, cardgrid: LayoutGrid, gallery: Images, carousel: GalleryHorizontal, footer: PanelBottom }
@@ -15,6 +15,7 @@ import { getMyOrganization, uploadImage } from '../lib/organizations'
 import {
   getPageLayout, savePageLayout, normalizeConfig, seedConfigFromOrg, newElement,
   newPage, newCanvasSection, newComponentSection, newTemplateSection, TEMPLATES, PRESET_COLORS, CANVAS_W, COMPONENTS,
+  elHeight, sectionBgStyle, SECTION_GAPS,
 } from '../lib/pageBuilder'
 import { slugify } from '../lib/slug'
 
@@ -35,17 +36,22 @@ const AutoHeight = ({ onHeight, children }) => {
   return <div ref={ref}>{children}</div>
 }
 
+// Keep an element inside its section (W × H). Images/videos have no stored `h`;
+// their height comes from the aspect ratio, so shrink the width if it would
+// make them taller than the section. Text has no known height: only y ≥ 0.
 const clampEl = (el, W, H) => {
-  const w = Math.min(el.w, W)
-  const patch = { ...el, w: Math.max(40, Math.round(w)), x: Math.max(0, Math.min(W - Math.min(el.w, W), Math.round(el.x))) }
-  if (typeof el.h === 'number') {
-    patch.h = Math.min(el.h, H)
-    patch.y = Math.max(0, Math.min(H - patch.h, Math.round(el.y)))
-  } else {
-    patch.y = Math.max(0, Math.round(el.y))
-  }
+  let w = Math.min(el.w, W)
+  const aspectH = typeof el.h === 'number' ? null : elHeight(el)
+  if (aspectH != null && aspectH > H && el.content) w = Math.min(w, Math.floor((H * el.w) / aspectH))
+  const patch = { ...el, w: Math.max(40, Math.round(w)) }
+  patch.x = Math.max(0, Math.min(W - patch.w, Math.round(el.x)))
+  const h = typeof el.h === 'number' ? Math.min(el.h, H) : elHeight(patch)
+  if (typeof el.h === 'number') patch.h = h
+  patch.y = h != null ? Math.max(0, Math.min(H - h, Math.round(el.y))) : Math.max(0, Math.round(el.y))
   return patch
 }
+
+const SNAP = 6 // px — distance at which a dragged element snaps to the section's center lines
 
 const PageBuilder = () => {
   const navigate = useNavigate()
@@ -68,6 +74,7 @@ const PageBuilder = () => {
   const [penColor, setPenColor] = useState('#111827')
   const [penWidth, setPenWidth] = useState(4)
   const [drawPreview, setDrawPreview] = useState(null)
+  const [guides, setGuides] = useState(null) // center guides while dragging
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -142,6 +149,41 @@ const PageBuilder = () => {
   const updateEl = (id, patch) => { snapshot(true); mapAllElements((els) => els.map((e) => (e.id === id ? { ...e, ...patch } : e))) }
   const updateStyle = (id, patch) => { snapshot(true); mapAllElements((els) => els.map((e) => (e.id === id ? { ...e, style: { ...e.style, ...patch } } : e))) }
   const deleteEl = (id) => { snapshot(); mapAllElements((els) => els.filter((e) => e.id !== id)); setSelectedId((s) => (s === id ? null : s)) }
+  // Position/size change that stays inside the section (arrow keys, X/Y/W inputs).
+  const moveEl = (id, patch) => { snapshot(true); mapAllElements((els, p, s) => els.map((e) => (e.id === id ? clampEl({ ...e, ...patch }, p.width, s.height) : e))) }
+  // Layer order = order in section.elements (later draws on top). dir: 'front' | 'back' | +1 | -1
+  const moveLayer = (id, dir) => {
+    snapshot()
+    mapAllElements((els) => {
+      const i = els.findIndex((e) => e.id === id)
+      if (i < 0) return els
+      const a = [...els]
+      const [el] = a.splice(i, 1)
+      const j = dir === 'front' ? a.length : dir === 'back' ? 0 : Math.max(0, Math.min(a.length, i + dir))
+      a.splice(j, 0, el)
+      return a
+    })
+  }
+  // Store an image/video's natural aspect ratio once it loads (no history entry),
+  // so its height is known for clamping and center snapping.
+  const setMediaRatio = (id, ratio) => {
+    if (!(ratio > 0)) return
+    setConfig((c) => {
+      let changed = false
+      const pages = c.pages.map((p) => ({
+        ...p,
+        sections: p.sections.map((s) => ({
+          ...s,
+          elements: (s.elements || []).map((e) => {
+            if (e.id !== id || Math.abs((e.ratio || 0) - ratio) < 0.001) return e
+            changed = true
+            return clampEl({ ...e, ratio }, p.width, s.height)
+          }),
+        })),
+      }))
+      return changed ? { ...c, pages } : c
+    })
+  }
 
   const addToSection = (el) => {
     const p = config.pages[current]
@@ -225,14 +267,30 @@ const PageBuilder = () => {
   const onElMove = (e) => {
     const d = dragRef.current
     if (!d || d.pid !== e.pointerId) return
-    const dx = e.clientX - d.startX
-    const dy = e.clientY - d.startY
-    mapAllElements((els, p, s) => els.map((el) => (el.id === d.id ? clampEl({ ...el, x: Math.round(d.origX + dx), y: Math.round(d.origY + dy) }, p.width, s.height) : el)))
+    let x = Math.round(d.origX + e.clientX - d.startX)
+    let y = Math.round(d.origY + e.clientY - d.startY)
+    // Snap the element's center to the section's center lines.
+    const p = config.pages[current]
+    const sec = p.sections.find((s) => s.id === d.srcSection)
+    const el = sec?.elements.find((it) => it.id === d.id)
+    if (el) {
+      const W = p.width; const H = sec.height
+      const w = Math.min(el.w, W)
+      const h = elHeight(el) ?? document.getElementById(`el-${el.id}`)?.offsetHeight ?? null
+      const v = Math.abs(x + w / 2 - W / 2) <= SNAP
+      const hz = h != null && Math.abs(y + h / 2 - H / 2) <= SNAP
+      if (v) x = Math.round(W / 2 - w / 2)
+      if (hz) y = Math.round(H / 2 - h / 2)
+      const c = clampEl({ ...el, x, y }, W, H)
+      setGuides({ sectionId: sec.id, v, h: hz, x: c.x, y: c.y })
+    }
+    mapAllElements((els, p, s) => els.map((el) => (el.id === d.id ? clampEl({ ...el, x, y }, p.width, s.height) : el)))
   }
   const onElUp = (e) => {
     const d = dragRef.current
     if (!d || d.pid !== e.pointerId) return
     dragRef.current = null
+    setGuides(null)
     // Reassign to whichever canvas section the element was dropped over.
     setConfig((c) => {
       let el
@@ -291,8 +349,9 @@ const PageBuilder = () => {
         if (r.corner.includes('n')) { h = r.origH - dy; y = r.origY + dy }
         patch.h = Math.min(H, Math.max(24, Math.round(h)))
         patch.y = Math.max(0, Math.min(H - patch.h, Math.round(y)))
+        return { ...el, ...patch }
       }
-      return { ...el, ...patch }
+      return clampEl({ ...el, ...patch }, W, H)
     }))
   }
   const onResizeUp = (e) => { if (resizeRef.current?.pid === e.pointerId) resizeRef.current = null }
@@ -317,13 +376,16 @@ const PageBuilder = () => {
   const openMenu = (e, el, sectionId) => { e.preventDefault(); setActiveSectionId(sectionId); setSelectedId(el.id); setSelectedSectionId(null); setMenu({ x: e.clientX, y: e.clientY }) }
 
   // ---- pen / section select ----
+  // Pointer capture keeps reporting moves outside the section; keep strokes inside it.
+  const clampPt = (d, px, py) => [Math.round(Math.max(0, Math.min(d.W, px))), Math.round(Math.max(0, Math.min(d.H, py)))]
   const onSecDown = (e, section) => {
     setActiveSectionId(section.id)
     if (tool === 'pen') {
       e.stopPropagation()
       e.currentTarget.setPointerCapture?.(e.pointerId)
       const rect = e.currentTarget.getBoundingClientRect()
-      drawRef.current = { sectionId: section.id, pid: e.pointerId, pts: [[Math.round(e.clientX - rect.left), Math.round(e.clientY - rect.top)]] }
+      drawRef.current = { sectionId: section.id, pid: e.pointerId, W: rect.width, H: rect.height, pts: [] }
+      drawRef.current.pts.push(clampPt(drawRef.current, e.clientX - rect.left, e.clientY - rect.top))
       setDrawPreview({ sectionId: section.id, pts: drawRef.current.pts })
     } else {
       // Clicking a section's background selects it (component → show its props).
@@ -336,7 +398,7 @@ const PageBuilder = () => {
     const d = drawRef.current
     if (!d || d.pid !== e.pointerId) return
     const rect = document.getElementById(`sec-${d.sectionId}`).getBoundingClientRect()
-    d.pts.push([Math.round(e.clientX - rect.left), Math.round(e.clientY - rect.top)])
+    d.pts.push(clampPt(d, e.clientX - rect.left, e.clientY - rect.top))
     setDrawPreview({ sectionId: d.sectionId, pts: [...d.pts] })
   }
   const onSecUp = (e) => {
@@ -361,7 +423,12 @@ const PageBuilder = () => {
       const t = e.target.tagName
       if (t === 'INPUT' || t === 'TEXTAREA' || e.target.isContentEditable) return
       const mod = e.ctrlKey || e.metaKey
-      if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
+      if (mod && selectedId && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
+        e.preventDefault()
+        const up = e.code === 'BracketRight'
+        moveLayer(selectedId, e.shiftKey ? (up ? 'front' : 'back') : (up ? 1 : -1))
+      }
+      else if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo() }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
       else if (mod && e.key.toLowerCase() === 'c') selectedId && copyEl(selectedId)
       else if (mod && e.key.toLowerCase() === 'v') pasteEl()
@@ -372,10 +439,10 @@ const PageBuilder = () => {
         const step = e.shiftKey ? 10 : 1
         const el = config.pages.flatMap((p) => p.sections).flatMap((s) => s.elements || []).find((x) => x.id === selectedId)
         if (!el) return
-        if (e.key === 'ArrowLeft') updateEl(el.id, { x: Math.max(0, el.x - step) })
-        if (e.key === 'ArrowRight') updateEl(el.id, { x: el.x + step })
-        if (e.key === 'ArrowUp') updateEl(el.id, { y: Math.max(0, el.y - step) })
-        if (e.key === 'ArrowDown') updateEl(el.id, { y: el.y + step })
+        if (e.key === 'ArrowLeft') moveEl(el.id, { x: el.x - step })
+        if (e.key === 'ArrowRight') moveEl(el.id, { x: el.x + step })
+        if (e.key === 'ArrowUp') moveEl(el.id, { y: el.y - step })
+        if (e.key === 'ArrowDown') moveEl(el.id, { y: el.y + step })
       }
     }
     window.addEventListener('keydown', onKey)
@@ -402,6 +469,29 @@ const PageBuilder = () => {
     cb(url)
   }
 
+  // Several images, one after another (gallery / carousel). At most `max` are
+  // uploaded; each file is still checked for type and size by uploadImage.
+  const uploadImagesFor = async (files, max, cb) => {
+    if (!files?.length) return
+    const list = files.slice(0, Math.max(0, max))
+    const skipped = files.length - list.length
+    const urls = []
+    const errors = []
+    setUploading(true)
+    for (let i = 0; i < list.length; i++) {
+      setMsg({ type: 'info', text: `Uploading ${i + 1} of ${list.length}…` })
+      const { url, error } = await uploadImage(org.org_id, list[i], 'block')
+      if (error) errors.push(error)
+      else urls.push(url)
+    }
+    setUploading(false)
+    if (urls.length) cb(urls)
+    if (skipped) errors.push(`${skipped} image${skipped > 1 ? 's' : ''} skipped — this block is full.`)
+    if (errors.length) return setMsg({ type: 'error', text: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') })
+    setMsg({ type: 'success', text: `${urls.length} image${urls.length > 1 ? 's' : ''} added.` })
+    setTimeout(() => setMsg(null), 2500)
+  }
+
   const uploadMedia = async (file, kind, targetId) => {
     if (!file) return
     setUploading(true)
@@ -411,6 +501,7 @@ const PageBuilder = () => {
     if (kind === 'backdrop') return setConfig((c) => ({ ...c, background: { type: 'image', image: url, color: c.background?.color } }))
     if (kind === 'secbg') return patchSectionBg(targetId, { type: 'image', image: url })
     if (kind === 'headerlogo') return updateComponentProps(targetId, { logo: url })
+    if (kind === 'shapefill') return updateStyle(targetId, { fill: 'image', image: url })
     if (kind === 'carousel') {
       snapshot()
       return setConfig((c) => ({ ...c, pages: c.pages.map((p, pi) => (pi === current ? { ...p, sections: p.sections.map((s) => (s.id === targetId ? { ...s, props: { ...s.props, images: [...(s.props.images || []), url] } } : s)) } : p)) }))
@@ -459,7 +550,8 @@ const PageBuilder = () => {
     ))
   }
 
-  const secBgStyle = (s) => s.background?.type === 'image' && s.background.image ? { backgroundImage: `url(${s.background.image})`, backgroundSize: 'cover', backgroundPosition: 'center' } : { backgroundColor: s.background?.color || '#ffffff' }
+  const gap = config.sectionGap ?? 16
+  const sbg = activeSection?.background ?? { type: 'none' }
 
   return (
     <div className="flex h-screen flex-col bg-slate-100">
@@ -470,7 +562,7 @@ const PageBuilder = () => {
           <span className="text-sm font-semibold text-slate-800">{org.org_name}</span>
         </div>
         <div className="flex items-center gap-2">
-          {msg && <span className={'text-sm ' + (msg.type === 'success' ? 'text-emerald-600' : 'text-red-600')}>{msg.text}</span>}
+          {msg && <span className={'text-sm ' + (msg.type === 'success' ? 'text-emerald-600' : msg.type === 'info' ? 'text-slate-500' : 'text-red-600')}>{msg.text}</span>}
           <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"><Undo2 className="h-4 w-4" /></button>
           <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"><Redo2 className="h-4 w-4" /></button>
           <a href={`/org/${slug}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><ExternalLink className="h-4 w-4" /> View as public</a>
@@ -551,30 +643,43 @@ const PageBuilder = () => {
             )}
             {tab === 'design' && (
               <div className="space-y-4">
-                {activeSection?.kind === 'canvas' ? (
+                {activeSection ? (
                   <div>
-                    <p className={label}>Active section background</p>
+                    <p className={label}>{activeSection.kind === 'canvas' ? 'Canvas' : COMPONENTS[activeSection.component]?.label ?? activeSection.component} section background</p>
                     <div className="mt-1 flex gap-2">
-                      {['color', 'image'].map((t) => (<button key={t} onClick={() => patchSectionBg(activeSection.id, { type: t })} className={toggleBtn(activeSection.background.type === t)}>{t}</button>))}
+                      {(activeSection.kind === 'component' ? ['none', 'color', 'image'] : ['color', 'image']).map((t) => (<button key={t} onClick={() => patchSectionBg(activeSection.id, { type: t })} className={toggleBtn(sbg.type === t)}>{t}</button>))}
                     </div>
-                    {activeSection.background.type === 'color' ? (
+                    {sbg.type === 'none' && <p className="mt-2 text-[11px] text-slate-400">Uses the block's own colours. Pick colour or image to paint the whole section.</p>}
+                    {sbg.type === 'color' && (
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        {PRESET_COLORS.map((c) => (<button key={c} onClick={() => patchSectionBg(activeSection.id, { color: c })} style={{ backgroundColor: c }} className={'h-6 w-6 rounded-full border border-slate-200 ' + (activeSection.background.color === c ? 'ring-2 ring-slate-800 ring-offset-1' : '')} />))}
-                        <input type="color" value={activeSection.background.color || '#ffffff'} onChange={(e) => patchSectionBg(activeSection.id, { color: e.target.value })} className="h-6 w-6 cursor-pointer rounded-md border border-slate-300 bg-transparent p-0" />
-                      </div>
-                    ) : (
-                      <div className="mt-2 space-y-2">
-                        {activeSection.background.image && <img src={activeSection.background.image} alt="" className="h-16 w-full rounded-md object-cover" />}
-                        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}<span className="rounded-md border border-slate-200 px-2 py-1 hover:bg-slate-50">Upload</span><input type="file" accept="image/*" className="hidden" onChange={(e) => uploadMedia(e.target.files?.[0], 'secbg', activeSection.id)} /></label>
+                        {PRESET_COLORS.map((c) => (<button key={c} onClick={() => patchSectionBg(activeSection.id, { color: c })} style={{ backgroundColor: c }} className={'h-6 w-6 rounded-full border border-slate-200 ' + (sbg.color === c ? 'ring-2 ring-slate-800 ring-offset-1' : '')} />))}
+                        <input type="color" value={sbg.color || '#ffffff'} onChange={(e) => patchSectionBg(activeSection.id, { color: e.target.value })} className="h-6 w-6 cursor-pointer rounded-md border border-slate-300 bg-transparent p-0" />
                       </div>
                     )}
-                    <label className="mt-3 block"><span className={label}>Section height (px)</span><input type="number" className={input + ' mt-1'} value={activeSection.height} onChange={(e) => setSectionHeight(activeSection.id, Number(e.target.value) || 120)} /></label>
+                    {sbg.type === 'image' && (
+                      <div className="mt-2 space-y-2">
+                        {sbg.image && <img src={sbg.image} alt="" className="h-16 w-full rounded-md object-cover" />}
+                        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}<span className="rounded-md border border-slate-200 px-2 py-1 hover:bg-slate-50">Upload</span><input type="file" accept="image/*" className="hidden" onChange={(e) => uploadMedia(e.target.files?.[0], 'secbg', activeSection.id)} /></label>
+                        {sbg.image && (
+                          <label className="block text-xs text-slate-500">Darken: {sbg.overlay ?? 0}%
+                            <input type="range" min="0" max="80" value={sbg.overlay ?? 0} onChange={(e) => patchSectionBg(activeSection.id, { overlay: Number(e.target.value) })} className="mt-1 w-full accent-emerald-700" />
+                          </label>
+                        )}
+                      </div>
+                    )}
+                    {activeSection.kind === 'canvas'
+                      ? <label className="mt-3 block"><span className={label}>Section height (px)</span><input type="number" className={input + ' mt-1'} value={activeSection.height} onChange={(e) => setSectionHeight(activeSection.id, Number(e.target.value) || 120)} /></label>
+                      : <p className="mt-3 text-xs text-slate-400">This section's height auto-fits its content.</p>}
                   </div>
-                ) : activeSection ? (
-                  <p className="text-xs text-slate-400">This {activeSection.component} section auto-fits its content.</p>
                 ) : (
                   <p className="text-xs text-slate-400">Click a section to edit it.</p>
                 )}
+
+                <div>
+                  <p className={label}>Space between sections</p>
+                  <div className="mt-1 flex gap-2">{SECTION_GAPS.map((g) => (<button key={g} onClick={() => { snapshot(); setConfig((c) => ({ ...c, sectionGap: g })) }} className={toggleBtn(gap === g)}>{g}px</button>))}</div>
+                  <p className="mt-1 text-[11px] text-slate-400">0px joins sections seamlessly. Same spacing on the public page.</p>
+                </div>
 
                 <label className="block"><span className={label}>Page {current + 1} width (px)</span><input type="number" className={input + ' mt-1'} value={pw(page)} onChange={(e) => { snapshot(true); setConfig((c) => ({ ...c, pages: c.pages.map((p, i) => (i === current ? { ...p, width: Math.max(320, Math.min(maxCanvasWidth(), Number(e.target.value) || 320)) } : p)) })) }} /></label>
 
@@ -597,19 +702,19 @@ const PageBuilder = () => {
 
         {/* Canvas */}
         <main ref={mainRef} className="flex-1 overflow-auto p-8" style={backdropStyle}>
-          <div className="flex flex-col items-center gap-4" style={{ width: pw(page), marginInline: 'auto' }}>
-            {page.sections.map((section, si) => (
-              <div key={section.id} className="w-full">
-                <div className="flex items-center justify-between px-1 pb-1 text-xs font-medium text-slate-500">
-                  <span className="flex items-center gap-1.5">
-                    {section.kind === 'component' ? <GalleryHorizontal className="h-3.5 w-3.5" /> : <LayoutGrid className="h-3.5 w-3.5" />}
-                    {section.kind === 'component' ? section.component : 'Canvas'} {section.id === activeSectionId && <span className="text-emerald-600">• active</span>}
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <button onClick={() => moveSection(section.id, -1)} disabled={si === 0} className="text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronUp className="h-4 w-4" /></button>
-                    <button onClick={() => moveSection(section.id, 1)} disabled={si === page.sections.length - 1} className="text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronDown className="h-4 w-4" /></button>
-                    <button onClick={() => deleteSection(section.id)} className="text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
-                  </span>
+          <div className="flex flex-col items-center" style={{ width: pw(page), marginInline: 'auto', gap }}>
+            {page.sections.map((section, si) => {
+              const SecIcon = section.kind === 'component' ? COMPONENT_ICONS[section.component] || GalleryHorizontal : LayoutGrid
+              const secName = section.kind === 'component' ? COMPONENTS[section.component]?.label ?? section.component : 'Canvas'
+              return (
+              <div key={section.id} className="relative w-full">
+                {/* Section controls sit in a rail left of the page so the sections themselves
+                    can touch (Space between sections = 0) exactly as on the public page. */}
+                <div className={'absolute right-full top-0 mr-1 flex flex-col items-center gap-0.5 rounded-md border bg-white p-0.5 shadow-sm ' + (section.id === activeSectionId ? 'border-emerald-500' : 'border-slate-200')}>
+                  <span title={`${secName} section`} className={'p-0.5 ' + (section.id === activeSectionId ? 'text-emerald-600' : 'text-slate-400')}><SecIcon className="h-4 w-4" /></span>
+                  <button onClick={() => moveSection(section.id, -1)} disabled={si === 0} title="Move section up" className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronUp className="h-4 w-4" /></button>
+                  <button onClick={() => moveSection(section.id, 1)} disabled={si === page.sections.length - 1} title="Move section down" className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronDown className="h-4 w-4" /></button>
+                  <button onClick={() => deleteSection(section.id)} title="Delete section" className="p-0.5 text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
                 </div>
 
                 <div
@@ -617,8 +722,8 @@ const PageBuilder = () => {
                   onPointerDown={(e) => onSecDown(e, section)}
                   onPointerMove={onSecMove}
                   onPointerUp={onSecUp}
-                  className={'relative shadow-xl ' + (section.kind === 'canvas' ? 'overflow-hidden' : '')}
-                  style={{ width: pw(page), ...(section.kind === 'canvas' ? { height: section.height } : {}), outline: section.id === activeSectionId ? '2px solid #10b981' : 'none', outlineOffset: 2, cursor: tool === 'pen' ? 'crosshair' : 'default', ...(section.kind === 'canvas' ? secBgStyle(section) : {}) }}
+                  className={'relative overflow-hidden ' + (gap > 0 ? 'shadow-xl' : '')}
+                  style={{ width: pw(page), ...(section.kind === 'canvas' ? { height: section.height } : {}), outline: section.id === activeSectionId ? '2px solid #10b981' : 'none', outlineOffset: gap > 0 ? 2 : -2, cursor: tool === 'pen' ? 'crosshair' : 'default', ...sectionBgStyle(section.background) }}
                 >
                   {section.kind === 'component' && (
                     <div className="pointer-events-none">
@@ -630,13 +735,14 @@ const PageBuilder = () => {
                   {(section.elements || []).map((el) => (
                     <div
                       key={el.id}
+                      id={`el-${el.id}`}
                       onPointerDown={(e) => onElDown(e, el, section.id)}
                       onPointerMove={onElMove}
                       onPointerUp={onElUp}
                       onContextMenu={(e) => openMenu(e, el, section.id)}
                       style={{ position: 'absolute', left: el.x, top: el.y, width: el.w, cursor: 'move', outline: selectedId === el.id ? '2px solid #2563eb' : 'none', outlineOffset: 2, touchAction: 'none', pointerEvents: tool === 'pen' ? 'none' : 'auto' }}
                     >
-                      <CanvasElement el={el} editable positioned={false} />
+                      <CanvasElement el={el} editable positioned={false} onMeasure={(r) => setMediaRatio(el.id, r)} />
                       {el.type === 'video' && (
                         <div onPointerDown={(e) => onElDown(e, el, section.id)} onPointerMove={onElMove} onPointerUp={onElUp} title="Drag video" className="absolute -left-3 -top-3 z-10 flex h-7 w-7 cursor-move items-center justify-center rounded-full bg-blue-500 text-white shadow" style={{ touchAction: 'none' }}><Move className="h-4 w-4" /></div>
                       )}
@@ -646,9 +752,17 @@ const PageBuilder = () => {
                   {drawPreview && drawPreview.sectionId === section.id && (
                     <svg className="pointer-events-none absolute inset-0" width={pw(page)} height={section.height}><polyline points={drawPreview.pts.map((p) => p.join(',')).join(' ')} fill="none" stroke={penColor} strokeWidth={penWidth} strokeLinecap="round" strokeLinejoin="round" /></svg>
                   )}
+                  {guides?.sectionId === section.id && (
+                    <>
+                      <div className={'pointer-events-none absolute inset-y-0 z-30 border-l border-dashed ' + (guides.v ? 'border-pink-500' : 'border-pink-400/40')} style={{ left: '50%' }} />
+                      <div className={'pointer-events-none absolute inset-x-0 z-30 border-t border-dashed ' + (guides.h ? 'border-pink-500' : 'border-pink-400/40')} style={{ top: '50%' }} />
+                      <span className="pointer-events-none absolute z-30 rounded bg-slate-900/80 px-1.5 py-0.5 text-[10px] font-medium text-white" style={{ left: guides.x, top: Math.max(0, guides.y - 22) }}>x {guides.x} · y {guides.y}</span>
+                    </>
+                  )}
                 </div>
               </div>
-            ))}
+              )
+            })}
 
             <div className="mt-2 h-2 w-16 cursor-ew-resize self-center rounded-full bg-slate-400 hover:bg-slate-500" onPointerDown={onWidthDown} onPointerMove={onWidthMove} onPointerUp={onWidthUp} title="Drag to resize page width" style={{ touchAction: 'none' }} />
           </div>
@@ -661,6 +775,7 @@ const PageBuilder = () => {
               section={selectedSection}
               update={(patch) => updateComponentProps(selectedSection.id, patch)}
               onUpload={uploadImageFor}
+              onUploadMany={uploadImagesFor}
               uploading={uploading}
             />
           ) : !selected ? (
@@ -710,10 +825,27 @@ const PageBuilder = () => {
                 </>
               )}
               {selected.type === 'shape' && (
-                <div className="flex gap-2">
-                  <label><span className={label}>Fill</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.bg} onChange={(e) => updateStyle(selected.id, { bg: e.target.value })} /></label>
-                  {selected.shape !== 'triangle' && selected.shape !== 'ellipse' && (<label className="flex-1"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>)}
-                </div>
+                <>
+                  <div>
+                    <p className={label}>Fill</p>
+                    <div className="mt-1 flex gap-2">{[['color', 'Colour'], ['image', 'Image']].map(([t, n]) => (<button key={t} onClick={() => updateStyle(selected.id, { fill: t })} className={toggleBtn((selected.style.fill || 'color') === t)}>{n}</button>))}</div>
+                  </div>
+                  {selected.style.fill === 'image' && (
+                    <div className="space-y-2">
+                      {selected.style.image && <div className="h-16 w-full rounded-md bg-cover" style={{ backgroundImage: `url(${selected.style.image})`, backgroundPosition: `${selected.style.imgX ?? 50}% ${selected.style.imgY ?? 50}%` }} />}
+                      <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}<span className="rounded-md border border-slate-200 px-2 py-1 hover:bg-slate-50">{selected.style.image ? 'Replace image / GIF' : 'Upload image / GIF'}</span><input type="file" accept="image/*" className="hidden" onChange={(e) => uploadMedia(e.target.files?.[0], 'shapefill', selected.id)} /></label>
+                      {selected.style.image && [['imgX', 'Focus left ↔ right'], ['imgY', 'Focus top ↕ bottom']].map(([k, n]) => (
+                        <label key={k} className="block text-xs text-slate-500">{n}: {selected.style[k] ?? 50}%
+                          <input type="range" min="0" max="100" value={selected.style[k] ?? 50} onChange={(e) => updateStyle(selected.id, { [k]: Number(e.target.value) })} className="mt-1 w-full accent-emerald-700" />
+                        </label>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <label><span className={label}>{selected.style.fill === 'image' ? 'Fallback' : 'Colour'}</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.bg} onChange={(e) => updateStyle(selected.id, { bg: e.target.value })} /></label>
+                    {selected.shape !== 'triangle' && selected.shape !== 'ellipse' && (<label className="flex-1"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>)}
+                  </div>
+                </>
               )}
               {selected.type === 'draw' && (
                 <div className="flex gap-2">
@@ -722,9 +854,17 @@ const PageBuilder = () => {
                 </div>
               )}
               <div className="flex gap-2">
-                <label className="flex-1"><span className={label}>Width</span><input type="number" className={input + ' mt-1'} value={selected.w} onChange={(e) => updateEl(selected.id, { w: Math.max(40, Number(e.target.value) || 40) })} /></label>
-                <label className="flex-1"><span className={label}>X</span><input type="number" className={input + ' mt-1'} value={selected.x} onChange={(e) => updateEl(selected.id, { x: Number(e.target.value) })} /></label>
-                <label className="flex-1"><span className={label}>Y</span><input type="number" className={input + ' mt-1'} value={selected.y} onChange={(e) => updateEl(selected.id, { y: Number(e.target.value) })} /></label>
+                <label className="flex-1"><span className={label}>Width</span><input type="number" className={input + ' mt-1'} value={selected.w} onChange={(e) => moveEl(selected.id, { w: Math.max(40, Number(e.target.value) || 40) })} /></label>
+                <label className="flex-1"><span className={label}>X</span><input type="number" className={input + ' mt-1'} value={selected.x} onChange={(e) => moveEl(selected.id, { x: Number(e.target.value) })} /></label>
+                <label className="flex-1"><span className={label}>Y</span><input type="number" className={input + ' mt-1'} value={selected.y} onChange={(e) => moveEl(selected.id, { y: Number(e.target.value) })} /></label>
+              </div>
+              <div>
+                <p className={label}>Layer</p>
+                <div className="mt-1 grid grid-cols-4 gap-1">
+                  {[['back', SendToBack, 'Send to back (Ctrl+Shift+[)'], [-1, ArrowDown, 'Send backward (Ctrl+[)'], [1, ArrowUp, 'Bring forward (Ctrl+])'], ['front', BringToFront, 'Bring to front (Ctrl+Shift+])']].map(([dir, Icon, t]) => (
+                    <button key={dir} onClick={() => moveLayer(selected.id, dir)} title={t} className="flex items-center justify-center rounded-md border border-slate-200 py-1.5 text-slate-600 hover:bg-slate-50"><Icon className="h-4 w-4" /></button>
+                  ))}
+                </div>
               </div>
               <div className="flex gap-2 border-t border-slate-100 pt-3">
                 <button onClick={() => duplicateEl(selected.id)} className="flex flex-1 items-center justify-center gap-1.5 rounded-md border border-slate-200 py-1.5 text-xs font-medium text-slate-600 hover:bg-slate-50"><CopyPlus className="h-4 w-4" /> Duplicate</button>
@@ -736,10 +876,16 @@ const PageBuilder = () => {
       </div>
 
       {menu && (
-        <div className="fixed z-50 w-40 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }}>
+        <div className="fixed z-50 w-60 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }}>
           <MenuItem icon={CopyPlus} label="Duplicate" hint="Ctrl+D" onClick={() => duplicateEl(selectedId)} />
           <MenuItem icon={Copy} label="Copy" hint="Ctrl+C" onClick={() => copyEl(selectedId)} />
           <MenuItem icon={ClipboardPaste} label="Paste" hint="Ctrl+V" onClick={pasteEl} disabled={!clipboard} />
+          <div className="my-1 border-t border-slate-100" />
+          <MenuItem icon={BringToFront} label="Bring to front" hint="Ctrl+Shift+]" onClick={() => moveLayer(selectedId, 'front')} />
+          <MenuItem icon={ArrowUp} label="Bring forward" hint="Ctrl+]" onClick={() => moveLayer(selectedId, 1)} />
+          <MenuItem icon={ArrowDown} label="Send backward" hint="Ctrl+[" onClick={() => moveLayer(selectedId, -1)} />
+          <MenuItem icon={SendToBack} label="Send to back" hint="Ctrl+Shift+[" onClick={() => moveLayer(selectedId, 'back')} />
+          <div className="my-1 border-t border-slate-100" />
           <MenuItem icon={Trash2} label="Delete" hint="Del" onClick={() => deleteEl(selectedId)} danger />
         </div>
       )}

@@ -44,12 +44,16 @@ export const newTemplateSection = (kind) => {
 // Default box height per component (also the coordinate space for overlay elements).
 export const COMPONENT_HEIGHT = { header: 72, hero: 380, text: 220, button: 90, cta: 200, cardgrid: 340, gallery: 340, carousel: 360, footer: 150 }
 
+// Component sections default to no section background (the block paints its own).
+const NO_BG = { type: 'none', color: '#ffffff', image: null }
+
 export const newComponentSection = (component) => ({
   id: uid(),
   kind: 'component',
   component,
   props: { ...(COMPONENTS[component]?.defaults ?? {}) },
   height: COMPONENTS[component]?.defaults?.height || COMPONENT_HEIGHT[component] || 300,
+  background: { ...NO_BG },
   elements: [], // free elements overlaid on top of the component
 })
 
@@ -64,9 +68,12 @@ export const newCanvasSection = (height = 600) => ({
 
 export const newPage = () => ({ id: uid(), width: CANVAS_W, sections: [newCanvasSection()] })
 
+export const SECTION_GAPS = [0, 8, 16, 24]
+
 export const defaultConfig = () => ({
   version: 4,
   accent: '#059669',
+  sectionGap: 16, // px between stacked sections (same in builder and public view)
   background: { type: 'color', color: '#e2e8f0', image: null }, // backdrop behind the pages
   pages: [
     {
@@ -135,6 +142,7 @@ const normalizeSection = (s) => {
       component: s.component,
       props: { ...(COMPONENTS[s.component]?.defaults ?? {}), ...(s.props ?? {}) },
       height: Number(s.height) || s.props?.height || COMPONENT_HEIGHT[s.component] || 300,
+      background: { ...NO_BG, ...(s.background ?? {}) },
       elements: Array.isArray(s.elements) ? s.elements : [],
     }
   }
@@ -162,6 +170,7 @@ export const normalizeConfig = (config) => {
     return {
       version: 4,
       accent: config.accent || d.accent,
+      sectionGap: Number.isFinite(config.sectionGap) ? config.sectionGap : d.sectionGap,
       background: { ...d.background, ...(config.background ?? {}) },
       pages: config.pages.length ? config.pages.map((p) => normalizePage(p, Number(config.width))) : d.pages,
     }
@@ -171,11 +180,36 @@ export const normalizeConfig = (config) => {
     return {
       version: 4,
       accent: config.page?.accent || d.accent,
+      sectionGap: d.sectionGap,
       background: { ...d.background },
       pages: [normalizePage({ width: config.page?.width, height: config.page?.height, background: config.page?.background, elements: config.elements })],
     }
   }
   return d
+}
+
+// CSS for a section background ({ type: 'none' | 'color' | 'image', color, image, overlay }).
+// `overlay` (0–80) darkens an image so text on top stays readable.
+export const sectionBgStyle = (bg) => {
+  if (!bg || bg.type === 'none') return {}
+  if (bg.type === 'image' && bg.image) {
+    const a = (bg.overlay || 0) / 100
+    return {
+      backgroundImage: `${a ? `linear-gradient(rgba(0,0,0,${a}), rgba(0,0,0,${a})), ` : ''}url(${bg.image})`,
+      backgroundSize: 'cover',
+      backgroundPosition: 'center',
+    }
+  }
+  return { backgroundColor: bg.color || '#ffffff' }
+}
+
+// Rendered height of an element, or null when it depends on the content (text).
+// Images/videos keep their aspect via `ratio` (natural height / width), measured on load.
+export const elHeight = (el) => {
+  if (typeof el.h === 'number') return el.h
+  if (el.type === 'image') return el.ratio ? Math.round(el.w * el.ratio) : el.content ? null : 160
+  if (el.type === 'video') return Math.round(el.w * (el.ratio && !getEmbedUrl(el.content) ? el.ratio : 9 / 16))
+  return null
 }
 
 // Return a YouTube/Vimeo embed URL, or null if `url` is a direct video file.

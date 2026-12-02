@@ -22,15 +22,37 @@ export async function listOrganizations() {
   return { data: data ?? [], error: error?.message ?? null }
 }
 
+// Per-file limits. Videos match the org-media bucket's file_size_limit (see
+// migration 20260905000014), so the server enforces the same cap.
+export const MAX_IMAGE_MB = 10
+export const MAX_VIDEO_MB = 50
+const VIDEO_TOO_BIG = `Videos must be under ${MAX_VIDEO_MB} MB. For longer videos, upload to YouTube and use "Add video by URL".`
+
+/** Returns a user-facing error if `file` is the wrong type or too large, else null. */
+export function checkMediaFile(file) {
+  const isVideo = file.type.startsWith('video/')
+  if (!isVideo && !file.type.startsWith('image/')) return `"${file.name}" is not an image or video.`
+  const mb = file.size / (1024 * 1024)
+  if (isVideo && mb > MAX_VIDEO_MB) return VIDEO_TOO_BIG
+  if (!isVideo && mb > MAX_IMAGE_MB) return `Images must be under ${MAX_IMAGE_MB} MB ("${file.name}" is ${mb.toFixed(1)} MB).`
+  return null
+}
+
 /**
- * Upload an image into the org's folder (RLS storage convention is
+ * Upload an image (or video) into the org's folder (RLS storage convention is
  * "<org_id>/..."), returning its public URL.
  */
 export async function uploadImage(orgId, file, prefix) {
+  const invalid = checkMediaFile(file)
+  if (invalid) return { url: null, error: invalid }
   const ext = file.name.includes('.') ? file.name.split('.').pop() : 'png'
   const path = `${orgId}/${prefix}-${Date.now()}.${ext}`
   const { error } = await supabase.storage.from(BUCKET).upload(path, file, { upsert: true })
-  if (error) return { url: null, error: error.message }
+  if (error) {
+    const tooBig = /maximum allowed size|payload too large|413/i.test(`${error.message} ${error.statusCode ?? ''}`)
+    if (tooBig) return { url: null, error: file.type.startsWith('video/') ? VIDEO_TOO_BIG : 'That file is too large to upload.' }
+    return { url: null, error: error.message }
+  }
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(path)
   return { url: data.publicUrl, error: null }
 }

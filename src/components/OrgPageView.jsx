@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import CanvasElement from './CanvasElement'
 import Block from './blocks/Block'
-import { normalizeConfig } from '../lib/pageBuilder'
+import { normalizeConfig, sectionBgStyle } from '../lib/pageBuilder'
 
 // Read-only render of a multi-page, multi-section design. Canvas sections scale
 // by their page width; component blocks flow responsively.
@@ -20,11 +20,6 @@ const OrgPageView = ({ config }) => {
     return () => ro.disconnect()
   }, [])
 
-  const bgStyle = (bg) =>
-    bg?.type === 'image' && bg.image
-      ? { backgroundImage: `url(${bg.image})`, backgroundSize: 'cover', backgroundPosition: 'center' }
-      : { backgroundColor: bg?.color || '#ffffff' }
-
   const backdrop = cfg.background ?? { type: 'color', color: '#e2e8f0' }
   const backdropStyle =
     backdrop.type === 'image' && backdrop.image
@@ -39,16 +34,17 @@ const OrgPageView = ({ config }) => {
         return (
           <div key={page.id} className="mx-auto" style={{ width: colW, marginTop: pi === 0 ? 0 : 24 }}>
             {page.sections.map((section, si) => (
-              <div key={section.id} style={{ height: section.height * scale, marginTop: si === 0 ? 0 : 16 }}>
+              <div key={section.id} style={{ height: section.height * scale, marginTop: si === 0 ? 0 : cfg.sectionGap }}>
+                {/* Every section clips to its box so pen strokes / elements can't spill into the next one. */}
                 <div
                   style={{
                     width: page.width,
+                    height: section.height,
                     transform: `scale(${scale})`,
                     transformOrigin: 'top left',
                     position: 'relative',
-                    ...(section.kind === 'canvas'
-                      ? { height: section.height, overflow: 'hidden', ...bgStyle(section.background) }
-                      : {}),
+                    overflow: 'hidden',
+                    ...sectionBgStyle(section.background),
                   }}
                 >
                   {section.kind === 'component' && <Block section={section} />}

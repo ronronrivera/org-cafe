@@ -26,7 +26,7 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
   const [result, setResult] = useState(null) // { org, credentials, repError }
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState(null)
 
   // Object URLs for live preview (revoked on change/unmount to avoid leaks).
   const logoUrl = useMemo(() => (logoFile ? URL.createObjectURL(logoFile) : null), [logoFile])
@@ -103,13 +103,15 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
     setResult({ org, credentials: creds, repError: repErr || orgErr })
   }
 
-  const copyCreds = async () => {
+  // `which` is 'email' | 'password' | 'both' — the single-value copies paste
+  // cleanly into a login form; 'both' is for sending the credentials on.
+  const copyCreds = async (which) => {
     if (!result?.credentials) return
-    await navigator.clipboard.writeText(
-      `Email: ${result.credentials.email}\nPassword: ${result.credentials.password}`,
-    )
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    const { email, password } = result.credentials
+    const text = which === 'email' ? email : which === 'password' ? password : `Email: ${email}\nPassword: ${password}`
+    await navigator.clipboard.writeText(text)
+    setCopied(which)
+    setTimeout(() => setCopied(null), 2000)
   }
 
   const finish = () => {
@@ -146,21 +148,28 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
                   Save these now — the password won't be shown again.
                 </p>
                 <div className="mt-3 space-y-2 text-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-400">Email</span>
-                    <span className="font-mono text-slate-800">{result.credentials.email}</span>
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-400">Password</span>
-                    <span className="font-mono text-slate-800">{result.credentials.password}</span>
-                  </div>
+                  {[['email', 'Email'], ['password', 'Password']].map(([key, name]) => (
+                    <div key={key} className="flex items-center justify-between gap-3">
+                      <span className="text-slate-400">{name}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="font-mono text-slate-800">{result.credentials[key]}</span>
+                        <button
+                          onClick={() => copyCreds(key)}
+                          title={`Copy ${key}`}
+                          className="rounded-md p-1 text-slate-400 transition hover:bg-white hover:text-slate-700"
+                        >
+                          {copied === key ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                        </button>
+                      </span>
+                    </div>
+                  ))}
                 </div>
                 <button
-                  onClick={copyCreds}
+                  onClick={() => copyCreds('both')}
                   className="mt-3 flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
                 >
-                  {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-                  {copied ? 'Copied' : 'Copy'}
+                  {copied === 'both' ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
+                  {copied === 'both' ? 'Copied' : 'Copy both'}
                 </button>
 
                 <p className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-xs text-amber-700">

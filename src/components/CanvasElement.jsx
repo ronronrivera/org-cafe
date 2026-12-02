@@ -1,8 +1,12 @@
-import { getEmbedUrl } from '../lib/pageBuilder'
+import { getEmbedUrl, elHeight } from '../lib/pageBuilder'
+
+// Clip paths for shapes, so a colour or an image fill takes the same outline.
+const SHAPE_CLIP = { triangle: 'polygon(50% 0, 100% 100%, 0 100%)' }
 
 // Presentational render of a single canvas element. `editable` strips the live
-// link behavior on buttons so clicks select instead of navigate.
-const CanvasElement = ({ el, editable = false, positioned = true }) => {
+// link behavior on buttons so clicks select instead of navigate. `onMeasure(ratio)`
+// reports an image/video's natural height÷width once it loads (builder only).
+const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) => {
   const s = el.style || {}
   const base = positioned
     ? { position: 'absolute', left: el.x, top: el.y, width: el.w }
@@ -33,6 +37,7 @@ const CanvasElement = ({ el, editable = false, positioned = true }) => {
       <video
         src={el.content}
         style={{ ...base, borderRadius: s.radius ?? 12 }}
+        onLoadedMetadata={onMeasure && ((e) => e.currentTarget.videoWidth && onMeasure(e.currentTarget.videoHeight / e.currentTarget.videoWidth))}
         muted
         loop
         autoPlay
@@ -44,7 +49,13 @@ const CanvasElement = ({ el, editable = false, positioned = true }) => {
 
   if (el.type === 'image') {
     return el.content ? (
-      <img src={el.content} alt="" draggable={false} style={{ ...base, borderRadius: s.radius ?? 8, objectFit: 'cover', userSelect: 'none' }} />
+      <img
+        src={el.content}
+        alt=""
+        draggable={false}
+        onLoad={onMeasure && ((e) => e.currentTarget.naturalWidth && onMeasure(e.currentTarget.naturalHeight / e.currentTarget.naturalWidth))}
+        style={{ ...base, height: elHeight(el) ?? 'auto', borderRadius: s.radius ?? 8, objectFit: 'cover', userSelect: 'none' }}
+      />
     ) : (
       <div style={{ ...base, height: 160, borderRadius: s.radius ?? 8 }} className="flex items-center justify-center bg-slate-100 text-xs text-slate-400">
         No image
@@ -79,20 +90,16 @@ const CanvasElement = ({ el, editable = false, positioned = true }) => {
 
   if (el.type === 'shape') {
     const fill = s.bg || '#059669'
-    if (el.shape === 'triangle') {
-      return (
-        <svg width={positioned ? el.w : '100%'} height={el.h} viewBox="0 0 100 100" preserveAspectRatio="none" style={{ ...base, height: el.h, display: 'block' }}>
-          <polygon points="50,0 100,100 0,100" fill={fill} />
-        </svg>
-      )
-    }
+    const img = s.fill === 'image' && s.image
     return (
       <div
         style={{
           ...base,
           height: el.h,
-          background: fill,
-          borderRadius: el.shape === 'ellipse' ? '50%' : s.radius ?? 8,
+          backgroundColor: fill, // also the fallback while an image fill loads
+          ...(img ? { backgroundImage: `url(${s.image})`, backgroundSize: 'cover', backgroundPosition: `${s.imgX ?? 50}% ${s.imgY ?? 50}%` } : {}),
+          borderRadius: el.shape === 'ellipse' ? '50%' : el.shape === 'triangle' ? 0 : s.radius ?? 8,
+          clipPath: SHAPE_CLIP[el.shape],
         }}
       />
     )
