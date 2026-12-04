@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { slugify } from './slug'
 
 const BUCKET = 'org-media'
 
@@ -58,6 +59,19 @@ export async function uploadImage(orgId, file, prefix) {
 }
 
 /**
+ * Public page addresses come from the name (/org/<slug>), so two orgs whose names
+ * give the same slug would share one address. Returns an error message or null.
+ */
+export async function checkOrgNameFree(name, exceptOrgId = null) {
+  const slug = slugify(name)
+  if (!slug) return 'Organization name must contain letters or numbers.'
+  const { data, error } = await supabase.from('organizations').select('org_id, org_name')
+  if (error) return error.message
+  const clash = (data ?? []).find((o) => o.org_id !== exceptOrgId && slugify(o.org_name) === slug)
+  return clash ? `An organization named “${clash.org_name}” already exists. Choose a different name.` : null
+}
+
+/**
  * Create an organization, then (if provided) upload logo/background under its
  * folder and patch the row with their URLs. The org_id isn't known until the
  * row exists, which is why images are a second step.
@@ -71,6 +85,8 @@ export async function createOrganization({
   logoFile,
   backgroundFile,
 }) {
+  const taken = await checkOrgNameFree(org_name)
+  if (taken) return { data: null, error: taken }
   const { data: org, error } = await supabase
     .from('organizations')
     .insert({
@@ -158,6 +174,10 @@ export async function getMyOrganization() {
  */
 export async function updateOrganization(orgId, fields, { logoFile, backgroundFile } = {}) {
   const patch = { ...fields }
+  if (patch.org_name !== undefined) {
+    const taken = await checkOrgNameFree(patch.org_name, orgId)
+    if (taken) return { data: null, error: taken }
+  }
 
   if (logoFile) {
     const { url, error } = await uploadImage(orgId, logoFile, 'logo')

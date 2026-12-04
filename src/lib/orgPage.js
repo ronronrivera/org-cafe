@@ -5,9 +5,18 @@ import { slugify } from './slug'
 export async function getOrgPageBySlug(slug) {
   const { data: orgs, error } = await supabase.from('organizations').select('org_id, org_name')
   if (error) return { data: null, error: error.message }
-  const match = (orgs ?? []).find((o) => slugify(o.org_name) === slug)
-  if (!match) return { data: null, error: 'Organization not found.' }
-  return getOrgPage(match.org_id)
+  const matches = (orgs ?? []).filter((o) => slugify(o.org_name) === slug)
+  if (!matches.length) return { data: null, error: 'Organization not found.' }
+  if (matches.length === 1) return getOrgPage(matches[0].org_id)
+  // Older data can have two orgs with the same name (new names are checked for
+  // this). Prefer the one that has a saved design, else the newest.
+  const { data: layouts } = await supabase
+    .from('page_layouts')
+    .select('org_id')
+    .in('org_id', matches.map((o) => o.org_id))
+  const withDesign = new Set((layouts ?? []).map((l) => l.org_id))
+  const pick = [...matches].sort((a, b) => withDesign.has(b.org_id) - withDesign.has(a.org_id) || b.org_id - a.org_id)[0]
+  return getOrgPage(pick.org_id)
 }
 
 /**

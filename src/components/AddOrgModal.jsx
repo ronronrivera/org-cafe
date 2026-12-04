@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { X, ArrowLeft, ArrowRight, Plus, Loader2, ImagePlus, Copy, Check, KeyRound } from 'lucide-react'
 import OrganizationCard from './OrganizationCard'
-import { createOrganization } from '../lib/organizations'
+import { createOrganization, checkOrgNameFree } from '../lib/organizations'
 import { createOrgRep } from '../lib/orgReps'
 import { isFacebookLink, FB_HINT } from '../lib/links'
 
@@ -59,10 +59,14 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
     (step !== 0 || form.org_name.trim().length > 0) &&
     (step !== 3 || (form.rep_full_name.trim().length > 0 && isValidEmail(form.rep_email)))
 
-  const next = () => {
+  const next = async () => {
     if (step === 0 && !form.org_name.trim()) {
       setError('Organization name is required.')
       return
+    }
+    if (step === 0) {
+      const taken = await checkOrgNameFree(form.org_name)
+      if (taken) return setError(taken)
     }
     if (step === 3) {
       if (!form.rep_full_name.trim()) return setError("Enter the representative's full name.")

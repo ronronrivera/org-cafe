@@ -1,5 +1,20 @@
 import { supabase } from './supabaseClient'
 
+// Field checks for the Record/Edit payment form. The fee-sheet Edge Function
+// enforces the same rules server-side — keep the two in sync.
+const PERSON = /^\p{L}[\p{L} .,'-]{1,79}$/u
+export const FEE_RULES = {
+  student_id: (v) => (/^\d{2,4}-\d{4,6}$/.test(v.trim()) ? null : 'Use the format 000-00000.'),
+  or_number: (v) => (!v.trim() || /^\d{1,8}(-\d{1,8})?$/.test(v.trim()) ? null : 'Digits with one dash, e.g. 2526-0001.'),
+  name: (v) => (PERSON.test(v.trim()) ? null : "Letters, spaces, and . , ' - only."),
+  received_by: (v) => (PERSON.test(v.trim()) ? null : "Letters, spaces, and . , ' - only."),
+  date: (v) => {
+    if (!v) return 'Required.'
+    const y = Number(v.slice(0, 4))
+    return y < 2000 || v > new Date().toLocaleDateString('en-CA') ? 'Must not be in the future.' : null
+  },
+}
+
 // The LCO fee tracker is a Google Sheet read/written live through two Edge
 // Functions (see supabase/functions/_shared/feeSheet.ts):
 //   fee-lookup — public; returns only Paid / Not Paid for one student ID

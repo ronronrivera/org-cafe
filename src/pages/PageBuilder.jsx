@@ -808,7 +808,7 @@ const PageBuilder = () => {
                   <p className="mt-1 text-[11px] text-slate-400">0px joins sections seamlessly. Same spacing on the public page.</p>
                 </div>
 
-                <label className="block"><span className={label}>Page name</span><input className={input + ' mt-1'} value={page.name ?? ''} placeholder={pageName(page, current)} onChange={(e) => renamePage(e.target.value)} /><span className="mt-1 block text-[11px] text-slate-400">Public address: …?page={pageSlug(page, current)}</span></label>
+                <label className="block"><span className={label}>Page name</span><input className={input + ' mt-1'} value={page.name ?? ''} placeholder={pageName(page, current)} onChange={(e) => renamePage(e.target.value)} /><span className="mt-1 block text-[11px] text-slate-400">Links to this page: ?page={pageSlug(page, current)}</span></label>
                 <label className="block"><span className={label}>Page width (px)</span><input type="number" className={input + ' mt-1'} value={pw(page)} onChange={(e) => { snapshot(true); setConfig((c) => ({ ...c, pages: c.pages.map((p, i) => (i === current ? { ...p, width: Math.max(320, Math.min(maxCanvasWidth(), Number(e.target.value) || 320)) } : p)) })) }} /></label>
 
                 <div className="border-t border-slate-100 pt-3">

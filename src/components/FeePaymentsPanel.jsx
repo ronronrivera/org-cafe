@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, Pencil, RefreshCw, Search, Loader2, X } from 'lucide-react'
-import { listFeeRows, addFeeRow, updateFeeRow, sheetDateToIso } from '../lib/fees'
+import { listFeeRows, addFeeRow, updateFeeRow, sheetDateToIso, FEE_RULES } from '../lib/fees'
 
 const EMPTY = { date: '', or_number: '', student_id: '', name: '', received_by: '' }
 const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
@@ -16,10 +16,18 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
   )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
+  const [touched, setTouched] = useState({})
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
+  const errors = Object.fromEntries(Object.entries(FEE_RULES).map(([k, rule]) => [k, rule(form[k] ?? '')]))
+  const invalid = Object.values(errors).some(Boolean)
+  // Show a field's error once it has been left (or after a submit attempt).
+  const err = (k) => touched[k] && errors[k] && <p className="mt-1 text-xs text-red-600">{errors[k]}</p>
+  const blur = (k) => () => setTouched((t) => ({ ...t, [k]: true }))
+  const ring = (k) => (touched[k] && errors[k] ? ' border-red-400' : '')
 
   const submit = async (e) => {
     e.preventDefault()
+    if (invalid) return setTouched({ date: true, or_number: true, student_id: true, name: true, received_by: true })
     setSaving(true)
     setError(null)
     const { error } = original ? await updateFeeRow(original, form) : await addFeeRow(form)
@@ -57,19 +65,23 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
         <div className="grid gap-4 px-6 py-5 sm:grid-cols-2">
           <div>
             <label className={label}>Date of Collection</label>
-            <input type="date" required value={form.date} onChange={set('date')} className={field} />
+            <input type="date" required max={today()} value={form.date} onChange={set('date')} onBlur={blur('date')} className={field + ring('date')} />
+            {err('date')}
           </div>
           <div>
             <label className={label}>OR Number</label>
-            <input value={form.or_number} onChange={set('or_number')} placeholder="2526-0001" className={field} />
+            <input value={form.or_number} onChange={set('or_number')} onBlur={blur('or_number')} placeholder="2526-0001" maxLength={17} inputMode="numeric" className={field + ring('or_number')} />
+            {err('or_number')}
           </div>
           <div>
             <label className={label}>ID Number</label>
-            <input required value={form.student_id} onChange={set('student_id')} placeholder="000-00000" className={field} />
+            <input required value={form.student_id} onChange={set('student_id')} onBlur={blur('student_id')} placeholder="000-00000" maxLength={11} inputMode="numeric" className={field + ring('student_id')} />
+            {err('student_id')}
           </div>
           <div>
             <label className={label}>Received by</label>
-            <input required list="fee-receivers" value={form.received_by} onChange={set('received_by')} className={field} />
+            <input required list="fee-receivers" value={form.received_by} onChange={set('received_by')} onBlur={blur('received_by')} maxLength={80} className={field + ring('received_by')} />
+            {err('received_by')}
             <datalist id="fee-receivers">
               {receivers.map((r) => (
                 <option key={r} value={r} />
@@ -78,7 +90,8 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
           </div>
           <div className="sm:col-span-2">
             <label className={label}>Student's Name</label>
-            <input required value={form.name} onChange={set('name')} placeholder="JUAN A. DELA CRUZ" className={field} />
+            <input required value={form.name} onChange={set('name')} onBlur={blur('name')} placeholder="JUAN A. DELA CRUZ" maxLength={80} className={field + ring('name')} />
+            {err('name')}
           </div>
         </div>
 

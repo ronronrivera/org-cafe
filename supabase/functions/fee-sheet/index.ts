@@ -18,6 +18,9 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { cors, json, readSheet, appendRow, updateRow, normId, FIELDS, type Field } from '../_shared/feeSheet.ts'
 
 const ID_PATTERN = /^\d{2,4}-\d{4,6}$/
+// Keep in sync with FEE_RULES in src/lib/fees.js.
+const PERSON_PATTERN = /^\p{L}[\p{L} .,'-]{1,79}$/u // names: letters, spaces, . , ' -
+const OR_PATTERN = /^\d{1,8}(-\d{1,8})?$/ // e.g. 2526-0001
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
 type Rec = Record<Field, string>
@@ -34,12 +37,20 @@ function clean(input: Partial<Rec> | undefined): Rec | string {
   if (FIELDS.some((f) => /^[=+@]/.test(rec[f]))) return 'Values cannot start with =, + or @.'
   if (!ID_PATTERN.test(rec.student_id)) return 'ID Number must look like 000-00000.'
   if (!rec.name) return "Student's name is required."
+  if (!PERSON_PATTERN.test(rec.name)) return "Student's name can only contain letters, spaces, and . , ' -"
   if (!rec.received_by) return 'Received by is required.'
+  if (!PERSON_PATTERN.test(rec.received_by)) return "Received by can only contain letters, spaces, and . , ' -"
+  if (rec.or_number && !OR_PATTERN.test(rec.or_number)) return 'OR Number must look like 2526-0001 (digits, one dash).'
   if (!rec.date) return 'Date of collection is required.'
 
   // Date inputs send YYYY-MM-DD; store it in the sheet's "19 January 2026" style.
   const iso = rec.date.match(/^(\d{4})-(\d{2})-(\d{2})$/)
-  if (iso) rec.date = `${Number(iso[3])} ${MONTHS[Number(iso[2]) - 1]} ${iso[1]}`
+  if (iso) {
+    const y = Number(iso[1])
+    const d = new Date(Date.UTC(y, Number(iso[2]) - 1, Number(iso[3])))
+    if (y < 2000 || d.getTime() > Date.now() + 36 * 3600 * 1000) return 'Date of collection must be a real date, not in the future.'
+    rec.date = `${Number(iso[3])} ${MONTHS[Number(iso[2]) - 1]} ${iso[1]}`
+  }
   return rec
 }
 
