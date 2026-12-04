@@ -203,11 +203,15 @@ const PageBuilder = () => {
     }))
   }
   // Width/height from the panel; with "Lock ratio" on, the other side follows.
+  // Images keep their proportions by default (lock on); with the lock off a typed
+  // height is stored as `h` and the picture is cropped to fill the box.
+  const isLocked = (el) => el.lockRatio ?? el.type === 'image'
   const resizeEl = (el, dim, v) => {
     const patch = { [dim]: v }
-    if (el.lockRatio && typeof el.h === 'number' && el.w > 0) {
-      if (dim === 'w') patch.h = Math.max(24, Math.round((v * el.h) / el.w))
-      else patch.w = Math.max(40, Math.round((v * el.w) / el.h))
+    const curH = elHeight(el)
+    if (isLocked(el) && curH && el.w > 0) {
+      if (dim === 'w') { if (typeof el.h === 'number') patch.h = Math.max(24, Math.round((v * el.h) / el.w)) }
+      else { patch.w = Math.max(40, Math.round((v * el.w) / curH)); if (typeof el.h !== 'number') delete patch.h }
     }
     moveEl(el.id, patch)
   }
@@ -423,7 +427,9 @@ const PageBuilder = () => {
     e.currentTarget.setPointerCapture?.(e.pointerId)
     snapshot()
     setActiveSectionId(sectionId)
-    resizeRef.current = { id: el.id, corner, startX: e.clientX, startY: e.clientY, origW: el.w, origX: el.x, origH: el.h, origY: el.y, pid: e.pointerId }
+    // Top/bottom handles on an image start from its current (proportional) height.
+    const origH = typeof el.h === 'number' ? el.h : el.type === 'image' && corner.length === 1 && 'ns'.includes(corner) ? elHeight(el) ?? undefined : undefined
+    resizeRef.current = { id: el.id, corner, startX: e.clientX, startY: e.clientY, origW: el.w, origX: el.x, origH, origY: el.y, pid: e.pointerId }
   }
   const onResizeMove = (e) => {
     const r = resizeRef.current
@@ -444,7 +450,7 @@ const PageBuilder = () => {
         if (r.corner.includes('s')) h = r.origH + dy
         if (r.corner.includes('n')) { h = r.origH - dy; y = r.origY + dy }
         // Corner drag with "Lock ratio" on, or Shift held, keeps the proportions.
-        if (r.corner.length === 2 && (el.lockRatio || e.shiftKey)) {
+        if (r.corner.length === 2 && (isLocked(el) || e.shiftKey)) {
           h = (patch.w * r.origH) / r.origW
           if (r.corner.includes('n')) y = r.origY + r.origH - h
         }
@@ -605,6 +611,7 @@ const PageBuilder = () => {
     if (error) return flash({ type: 'error', text: error })
     if (kind === 'backdrop') { snapshot(); return setConfig((c) => ({ ...c, background: { type: 'image', image: url, color: c.background?.color } })) }
     if (kind === 'secbg') return patchSectionBg(targetId, { type: 'image', image: url })
+    if (kind === 'favicon') { snapshot(); return setConfig((c) => ({ ...c, favicon: url })) }
     if (kind === 'headerlogo') return updateComponentProps(targetId, { logo: url })
     if (kind === 'shapefill') return updateStyle(targetId, { fill: 'image', image: url })
     if (kind === 'carousel') {
@@ -649,7 +656,7 @@ const PageBuilder = () => {
       ['sw', { left: -6, bottom: -6, cursor: 'nesw-resize' }],
       ['se', { right: -6, bottom: -6, cursor: 'nwse-resize' }],
     ]
-    const handles = el.type === 'button' ? [edges[2], edges[3]] : [...corners, edges[0], edges[1]]
+    const handles = el.type === 'image' || el.type === 'button' ? [...corners, ...edges] : [...corners, edges[0], edges[1]]
     return handles.map(([corner, pos]) => (
       <div key={corner} onPointerDown={(e) => onResizeDown(e, el, corner, sectionId)} onPointerMove={onResizeMove} onPointerUp={onResizeUp} className="absolute h-3 w-3 rounded-full border-2 border-blue-500 bg-white" style={{ position: 'absolute', ...pos, touchAction: 'none' }} />
     ))
@@ -812,6 +819,24 @@ const PageBuilder = () => {
                 <label className="block"><span className={label}>Page width (px)</span><input type="number" className={input + ' mt-1'} value={pw(page)} onChange={(e) => { snapshot(true); setConfig((c) => ({ ...c, pages: c.pages.map((p, i) => (i === current ? { ...p, width: Math.max(320, Math.min(maxCanvasWidth(), Number(e.target.value) || 320)) } : p)) })) }} /></label>
 
                 <div className="border-t border-slate-100 pt-3">
+                  <p className={label}>Browser tab icon</p>
+                  <div className="mt-1.5 flex items-center gap-3">
+                    {/* Mock browser tab so the rep sees how the icon reads at 16px. */}
+                    <div className="flex min-w-0 flex-1 items-center gap-2 rounded-t-lg border border-b-0 border-slate-200 bg-slate-50 px-2.5 py-1.5">
+                      {config.favicon || org.logo
+                        ? <img src={config.favicon || org.logo} alt="" className="h-4 w-4 shrink-0 rounded-sm object-cover" />
+                        : <img src="/favicon.svg?v=2" alt="" className="h-4 w-4 shrink-0" />}
+                      <span className="truncate text-[11px] text-slate-600">{org.org_name}</span>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ImageIcon className="h-4 w-4" />}<span className="rounded-md border border-slate-200 px-2 py-1 hover:bg-slate-50">{config.favicon ? 'Replace icon' : 'Upload icon'}</span><input type="file" accept="image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,image/gif,image/jpeg,image/webp" className="hidden" onChange={(e) => uploadMedia(e.target.files?.[0], 'favicon')} /></label>
+                    {config.favicon && <button onClick={() => { snapshot(); setConfig((c) => ({ ...c, favicon: '' })) }} className="text-xs text-red-500 hover:underline">Remove</button>}
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-400">A square image works best (e.g. 64×64 PNG or SVG). {config.favicon ? '' : org.logo ? 'Using your logo until you upload one.' : 'Using the LCO icon until you upload one.'}</p>
+                </div>
+
+                <div className="border-t border-slate-100 pt-3">
                   <p className={label}>Backdrop (behind all pages)</p>
                   <div className="mt-1 flex gap-2">{['color', 'image'].map((t) => (<button key={t} onClick={() => { snapshot(true); setConfig((c) => ({ ...c, background: { ...c.background, type: t } })) }} className={toggleBtn(backdrop.type === t)}>{t}</button>))}</div>
                   {backdrop.type === 'color' ? (
@@ -952,7 +977,6 @@ const PageBuilder = () => {
                     <label><span className={label}>Fill</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.bg} onChange={(e) => updateStyle(selected.id, { bg: e.target.value })} /></label>
                   </div>
                   <div className="flex gap-2">
-                    <label className="flex-1"><span className={label}>Height</span><input type="number" className={input + ' mt-1'} value={selected.h ?? 46} onChange={(e) => updateEl(selected.id, { h: Math.max(24, Number(e.target.value) || 24) })} /></label>
                     <label className="flex-1"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>
                   </div>
                 </>
@@ -1000,14 +1024,19 @@ const PageBuilder = () => {
                 </div>
               )}
               {(() => {
-                const hasH = typeof selected.h === 'number' && selected.type !== 'button'
+                const shownH = elHeight(selected)
+                const hasH = shownH != null && selected.type !== 'video'
+                const locked = isLocked(selected)
                 return (
                   <>
                     <div className="flex gap-2">
                       <label className="flex-1"><span className={label}>Width</span><input type="number" className={input + ' mt-1'} value={selected.w} onChange={(e) => resizeEl(selected, 'w', Math.max(40, Number(e.target.value) || 40))} /></label>
-                      {hasH && <label className="flex-1"><span className={label}>Height</span><input type="number" className={input + ' mt-1'} value={selected.h} onChange={(e) => resizeEl(selected, 'h', Math.max(24, Number(e.target.value) || 24))} /></label>}
-                      {hasH && <button onClick={() => updateEl(selected.id, { lockRatio: !selected.lockRatio })} title={selected.lockRatio ? 'Ratio locked (Shift+corner drag also keeps it)' : 'Lock ratio'} className={'mt-5 self-start rounded-md border p-1.5 ' + (selected.lockRatio ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}>{selected.lockRatio ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}</button>}
+                      {hasH && <label className="flex-1"><span className={label}>Height</span><input type="number" className={input + ' mt-1'} value={shownH} onChange={(e) => resizeEl(selected, 'h', Math.max(24, Number(e.target.value) || 24))} /></label>}
+                      {hasH && selected.type !== 'button' && <button onClick={() => updateEl(selected.id, { lockRatio: !locked })} title={locked ? 'Proportions locked (click to set width and height freely)' : 'Lock proportions (Shift+corner drag also keeps them)'} className={'mt-5 self-start rounded-md border p-1.5 ' + (locked ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}>{locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}</button>}
                     </div>
+                    {selected.type === 'image' && typeof selected.h === 'number' && (
+                      <button onClick={() => updateEl(selected.id, { h: undefined })} className="text-xs font-medium text-emerald-700 hover:underline">Reset to original proportions</button>
+                    )}
                     <div className="flex gap-2">
                       <label className="flex-1"><span className={label}>X</span><input type="number" className={input + ' mt-1'} value={selected.x} onChange={(e) => moveEl(selected.id, { x: Number(e.target.value) })} /></label>
                       <label className="flex-1"><span className={label}>Y</span><input type="number" className={input + ' mt-1'} value={selected.y} onChange={(e) => moveEl(selected.id, { y: Number(e.target.value) })} /></label>

@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react'
 import OrgPageView from '../components/OrgPageView'
 import { getOrgPageBySlug } from '../lib/orgPage'
 import { seedConfigFromOrg } from '../lib/pageBuilder'
-import { setDocumentTitle } from '../lib/documentTitle'
+import { setDocumentTitle, setFavicon } from '../lib/documentTitle'
 
 const OrgPage = () => {
   const { slug } = useParams()
@@ -31,6 +31,13 @@ const OrgPage = () => {
   useEffect(() => {
     setDocumentTitle(loading ? 'Organization' : data?.org?.org_name || 'Organization not found')
   }, [loading, data])
+
+  // Tab icon: the org's uploaded icon, else its logo; restored when leaving.
+  const favicon = data?.config?.favicon || data?.org?.logo || ''
+  useEffect(() => {
+    setFavicon(favicon)
+    return () => setFavicon('')
+  }, [favicon])
 
   if (loading) {
     return (

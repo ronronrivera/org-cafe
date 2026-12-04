@@ -206,6 +206,7 @@ export const normalizeConfig = (config) => {
       version: 4,
       accent: config.accent || d.accent,
       sectionGap: Number.isFinite(config.sectionGap) ? config.sectionGap : d.sectionGap,
+      favicon: config.favicon || '', // browser tab icon for the public page (falls back to the org logo)
       background: { ...d.background, ...(config.background ?? {}) },
       pages: config.pages.length ? config.pages.map((p) => normalizePage(p, Number(config.width))) : d.pages,
     }
