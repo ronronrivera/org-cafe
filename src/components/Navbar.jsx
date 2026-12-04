@@ -58,8 +58,8 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
           : 'bg-emerald-900 text-white shadow-md'
       }
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:grid md:grid-cols-[1fr_auto_1fr] md:px-6">
-        <button onClick={go('/')} className="flex min-w-0 items-center gap-2.5 md:justify-self-start">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6">
+        <button onClick={go('/')} className="flex min-w-0 items-center gap-2.5 lg:justify-self-start">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500 shadow-sm">
             <Landmark className="h-5 w-5" />
           </span>
@@ -69,7 +69,7 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
         </button>
 
         {/* Desktop nav */}
-        <nav className="hidden items-center gap-2 md:flex md:justify-self-center">
+        <nav className="hidden items-center gap-2 lg:flex lg:justify-self-center">
           {NAV_ITEMS.map((item) => (
             <button key={item.label} onClick={go(item.path)} className={navLink(item)}>
               {item.label}
@@ -79,7 +79,7 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
 
         {/* Desktop right side */}
         {isAuthenticated ? (
-          <div className="hidden items-center gap-2 md:flex md:justify-self-end">
+          <div className="hidden items-center gap-2 lg:flex lg:justify-self-end">
             <button onClick={go('/app')} className={onDashboard ? dashActiveClass : rightBtn}>
               <LayoutDashboard className="h-4 w-4" /> Dashboard
             </button>
@@ -107,7 +107,7 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
             </div>
           </div>
         ) : (
-          <button onClick={go('/login')} className={rightBtn + ' hidden md:flex md:justify-self-end'}>
+          <button onClick={go('/login')} className={rightBtn + ' hidden lg:flex lg:justify-self-end'}>
             <User className="h-4 w-4" /> Login
           </button>
         )}
@@ -118,7 +118,7 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
           onClick={() => setOpen((v) => !v)}
           aria-label="Toggle menu"
           aria-expanded={open}
-          className="rounded-md p-2 transition hover:bg-white/10 md:hidden"
+          className="rounded-md p-2 transition hover:bg-white/10 lg:hidden"
         >
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
@@ -126,7 +126,7 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
 
       {/* Mobile menu */}
       {open && (
-        <nav className="flex flex-col gap-1 border-t border-white/10 px-4 pb-4 pt-2 md:hidden">
+        <nav className="flex flex-col gap-1 border-t border-white/10 px-4 pb-4 pt-2 lg:hidden">
           {NAV_ITEMS.map((item) => (
             <button key={item.label} onClick={go(item.path)} className={navLink(item, 'block text-left')}>
               {item.label}

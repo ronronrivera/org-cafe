@@ -11,7 +11,7 @@
 
 import { cors, json, readSheet, normId } from '../_shared/feeSheet.ts'
 
-// e.g. 251-01479
+// e.g. 000-00000
 const ID_PATTERN = /^\d{2,4}-\d{4,6}$/
 
 Deno.serve(async (req) => {
@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
     return json({ error: 'Invalid JSON body.' }, 400)
   }
   const id = normId(body.student_id)
-  if (!ID_PATTERN.test(id)) return json({ error: 'Enter a valid student ID, e.g. 251-01479.' }, 400)
+  if (!ID_PATTERN.test(id)) return json({ error: 'Enter a valid student ID, e.g. 000-00000.' }, 400)
 
   try {
     const { rows } = await readSheet()

@@ -1,4 +1,6 @@
 import { supabase } from './supabaseClient'
+import { slugify } from './slug'
+import { isSafeLink } from './links'
 
 export const PRESET_COLORS = ['#059669', '#0d9488', '#2563eb', '#4f46e5', '#c026d3', '#e11d48', '#ea580c', '#0f172a', '#ffffff']
 export const CANVAS_W = 900
@@ -47,11 +49,13 @@ export const COMPONENT_HEIGHT = { header: 72, hero: 380, text: 220, button: 90, 
 // Component sections default to no section background (the block paints its own).
 const NO_BG = { type: 'none', color: '#ffffff', image: null }
 
-export const newComponentSection = (component) => ({
+// `props` overrides the defaults (e.g. a header filled from the organization).
+export const newComponentSection = (component, props = {}) => ({
   id: uid(),
   kind: 'component',
   component,
-  props: { ...(COMPONENTS[component]?.defaults ?? {}) },
+  anchor: '',
+  props: { ...(COMPONENTS[component]?.defaults ?? {}), ...props },
   height: COMPONENTS[component]?.defaults?.height || COMPONENT_HEIGHT[component] || 300,
   background: { ...NO_BG },
   elements: [], // free elements overlaid on top of the component
@@ -61,12 +65,39 @@ export const newComponentSection = (component) => ({
 export const newCanvasSection = (height = 600) => ({
   id: uid(),
   kind: 'canvas',
+  anchor: '', // optional id on the public page, so nav links can point to #anchor
   height,
   background: { type: 'color', color: '#ffffff', image: null },
   elements: [],
 })
 
-export const newPage = () => ({ id: uid(), width: CANVAS_W, sections: [newCanvasSection()] })
+export const newPage = (name = '') => ({ id: uid(), name, width: CANVAS_W, sections: [newCanvasSection()] })
+
+// Pages are shown one at a time on the public site (/org/<slug>?page=<page slug>).
+export const pageName = (p, i) => p?.name?.trim() || (i === 0 ? 'Home' : `Page ${i + 1}`)
+export const pageSlug = (p, i) => slugify(pageName(p, i)) || `page-${i + 1}`
+export const anchorSlug = (v = '') => slugify(v)
+
+// Header / footer props filled from the organization instead of placeholders.
+export const orgHeaderProps = (org = {}, pages = []) => ({
+  title: org.org_name || 'Organization',
+  logo: org.logo || '',
+  links: pages.length > 1 ? pages.map((p, i) => ({ label: pageName(p, i), href: `?page=${pageSlug(p, i)}` })) : [],
+})
+export const orgFooterProps = (org = {}) => ({
+  text: `© ${new Date().getFullYear()} ${org.org_name || 'Organization'}`,
+  links: org.fb_page_link ? [{ label: 'Facebook', href: org.fb_page_link }] : [],
+})
+
+// Every link in a design that fails isSafeLink (button hrefs, nav/footer links).
+export const findBadLinks = (config) => {
+  const bad = []
+  config.pages.forEach((p) => p.sections.forEach((s) => {
+    ;(s.elements || []).forEach((e) => e.type === 'button' && !isSafeLink(e.href) && bad.push(e.href))
+    ;(s.props?.links || []).forEach((l) => !isSafeLink(l.href) && bad.push(l.href))
+  }))
+  return bad
+}
 
 export const SECTION_GAPS = [0, 8, 16, 24]
 
@@ -81,7 +112,7 @@ export const defaultConfig = () => ({
       width: CANVAS_W,
       sections: [
         {
-          ...newCanvasSection(1100),
+          ...newCanvasSection(480),
           elements: [
             { id: uid(), type: 'heading', x: 80, y: 70, w: 620, content: 'Your Organization', style: { fontSize: 46, color: '#0f172a', bold: true, align: 'left' } },
             { id: uid(), type: 'text', x: 80, y: 150, w: 620, content: 'Drag anything anywhere. Add text, buttons, images, and videos.', style: { fontSize: 18, color: '#475569', bold: false, align: 'left' } },
@@ -128,9 +159,11 @@ export const seedConfigFromOrg = (org = {}) => {
     y += 120
   }
   if (org.fb_page_link) {
-    els.push({ id: uid(), type: 'button', x: 80, y, w: 190, content: 'Facebook Page', href: org.fb_page_link, style: { fontSize: 16, color: '#ffffff', bg: accent, radius: 10, align: 'center' } })
+    els.push({ id: uid(), type: 'button', x: 80, y, w: 190, h: 46, content: 'Facebook Page', href: org.fb_page_link, style: { fontSize: 16, color: '#ffffff', bg: accent, radius: 10, align: 'center' } })
+    y += 46
   }
   c.pages[0].sections[0].elements = els
+  c.pages[0].sections[0].height = Math.max(480, y + 80) // fit the starter content
   return c
 }
 
@@ -140,6 +173,7 @@ const normalizeSection = (s) => {
       id: s.id || uid(),
       kind: 'component',
       component: s.component,
+      anchor: s.anchor || '',
       props: { ...(COMPONENTS[s.component]?.defaults ?? {}), ...(s.props ?? {}) },
       height: Number(s.height) || s.props?.height || COMPONENT_HEIGHT[s.component] || 300,
       background: { ...NO_BG, ...(s.background ?? {}) },
@@ -149,6 +183,7 @@ const normalizeSection = (s) => {
   return {
     id: s?.id || uid(),
     kind: 'canvas',
+    anchor: s?.anchor || '',
     height: Number(s?.height) || 600,
     background: { type: 'color', color: '#ffffff', image: null, ...(s?.background ?? {}) },
     elements: Array.isArray(s?.elements) ? s.elements : [],
@@ -160,7 +195,7 @@ const normalizePage = (p, fallbackW) => {
   const sections = Array.isArray(p.sections)
     ? p.sections.map(normalizeSection)
     : [normalizeSection({ id: uid(), kind: 'canvas', height: p.height, background: p.background, elements: p.elements })]
-  return { id: p.id || uid(), width: Number(p.width) || fallbackW || CANVAS_W, sections: sections.length ? sections : [newCanvasSection()] }
+  return { id: p.id || uid(), name: p.name || '', width: Number(p.width) || fallbackW || CANVAS_W, sections: sections.length ? sections : [newCanvasSection()] }
 }
 
 export const normalizeConfig = (config) => {

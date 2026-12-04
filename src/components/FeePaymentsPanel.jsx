@@ -65,7 +65,7 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
           </div>
           <div>
             <label className={label}>ID Number</label>
-            <input required value={form.student_id} onChange={set('student_id')} placeholder="251-01479" className={field} />
+            <input required value={form.student_id} onChange={set('student_id')} placeholder="000-00000" className={field} />
           </div>
           <div>
             <label className={label}>Received by</label>

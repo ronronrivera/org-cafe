@@ -1,3 +1,5 @@
+import { safeHref } from '../../lib/links'
+
 // Site header / nav block. Props: { title, logo, links:[{label,href}], bg, color }.
 const Header = ({ props = {}, editable = false, transparent = false }) => {
   const links = Array.isArray(props.links) ? props.links : []
@@ -12,7 +14,7 @@ const Header = ({ props = {}, editable = false, transparent = false }) => {
           editable ? (
             <span key={i} className="rounded-md px-3 py-1.5 text-sm font-medium">{l.label || 'Link'}</span>
           ) : (
-            <a key={i} href={l.href || '#'} className="rounded-md px-3 py-1.5 text-sm font-medium transition hover:bg-white/10">{l.label || 'Link'}</a>
+            <a key={i} href={safeHref(l.href)} className="rounded-md px-3 py-1.5 text-sm font-medium transition hover:bg-white/10">{l.label || 'Link'}</a>
           ),
         )}
       </nav>

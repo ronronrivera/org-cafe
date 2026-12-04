@@ -87,7 +87,12 @@ export const accentStyles = {
   indigo: { header: 'from-indigo-700 to-indigo-500', tile: 'bg-indigo-400/40' },
 }
 
+// Badge colours by category name. The first three are the real org_categories rows;
+// the rest are kept for the sample data.
 export const categoryBadge = {
+  Academics: 'bg-sky-100 text-sky-700',
+  'Religious Organizations Council': 'bg-violet-100 text-violet-700',
+  'Student Interest': 'bg-amber-100 text-amber-700',
   Academic: 'bg-emerald-100 text-emerald-700',
   Cultural: 'bg-fuchsia-100 text-fuchsia-700',
   Environmental: 'bg-green-100 text-green-700',

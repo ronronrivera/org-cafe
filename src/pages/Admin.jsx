@@ -41,6 +41,8 @@ const Admin = ({ email }) => {
 
   const handleCreated = (org, warning) => {
     setOrgs((prev) => [org, ...prev])
+    // Re-fetch so the row shows the logo/background patched in after the insert.
+    listOrganizations().then(({ data, error }) => !error && setOrgs(data))
     setModalOpen(false)
     setNotice({ type: warning ? 'error' : 'success', text: warning || `“${org.org_name}” added.` })
   }

@@ -1,23 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   ArrowLeft, Save, ExternalLink, Loader2, Type, Heading1, Square, Image as ImageIcon, Film,
   Palette, Copy, ClipboardPaste, CopyPlus, Trash2, Bold, AlignLeft, AlignCenter, AlignRight, Plus,
   Undo2, Redo2, Move, Pen, Circle, Triangle, LayoutGrid, ChevronUp, ChevronDown, GalleryHorizontal, PanelTop,
-  PanelBottom, Sparkles, Megaphone, Images, BringToFront, SendToBack, ArrowUp, ArrowDown,
+  PanelBottom, Sparkles, Megaphone, Images, BringToFront, SendToBack, ArrowUp, ArrowDown, Lock, Unlock, X,
 } from 'lucide-react'
 
 const COMPONENT_ICONS = { header: PanelTop, hero: Sparkles, text: Type, button: Square, cta: Megaphone, cardgrid: LayoutGrid, gallery: Images, carousel: GalleryHorizontal, footer: PanelBottom }
 import CanvasElement from '../components/CanvasElement'
 import Block from '../components/blocks/Block'
 import ComponentProps from '../components/blocks/ComponentProps'
+import ConfirmModal from '../components/ConfirmModal'
 import { getMyOrganization, uploadImage } from '../lib/organizations'
 import {
   getPageLayout, savePageLayout, normalizeConfig, seedConfigFromOrg, newElement,
   newPage, newCanvasSection, newComponentSection, newTemplateSection, TEMPLATES, PRESET_COLORS, CANVAS_W, COMPONENTS,
-  elHeight, sectionBgStyle, SECTION_GAPS,
+  elHeight, sectionBgStyle, SECTION_GAPS, pageName, pageSlug, anchorSlug, orgHeaderProps, orgFooterProps, findBadLinks,
 } from '../lib/pageBuilder'
 import { slugify } from '../lib/slug'
+import { isSafeLink, LINK_HINT } from '../lib/links'
 
 // Measures its children and reports their height (for auto-sizing component sections).
 const AutoHeight = ({ onHeight, children }) => {
@@ -53,6 +55,22 @@ const clampEl = (el, W, H) => {
 
 const SNAP = 6 // px — distance at which a dragged element snaps to the section's center lines
 
+// Design JSON used to detect unsaved changes. Skips values the builder measures
+// by itself (media aspect ratios, auto-fit component heights) — they aren't edits.
+const designJson = (cfg) => JSON.stringify(cfg, function (k, v) {
+  if (k === 'ratio') return undefined
+  if (k === 'height' && this?.kind === 'component') return undefined
+  return v
+})
+
+// Width a button needs to show its label on one line (label + 18px padding each side).
+let measureCtx
+const buttonFitWidth = (el) => {
+  measureCtx ??= document.createElement('canvas').getContext('2d')
+  measureCtx.font = `600 ${el.style?.fontSize || 16}px ${getComputedStyle(document.body).fontFamily}`
+  return Math.ceil(measureCtx.measureText(el.content || '').width) + 40
+}
+
 const PageBuilder = () => {
   const navigate = useNavigate()
   const dragRef = useRef(null)
@@ -79,7 +97,11 @@ const PageBuilder = () => {
   const [loadError, setLoadError] = useState(null)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const [msg, setMsg] = useState(null)
+  const [msg, setMsg] = useState(null) // { type, text, details?: string[] }
+  const msgTimer = useRef(null)
+  const [savedJson, setSavedJson] = useState(null)
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  const [deleteSecId, setDeleteSecId] = useState(null)
 
   // history
   const historyRef = useRef([])
@@ -99,12 +121,32 @@ const PageBuilder = () => {
       if (!active) return
       const cfg = saved ? normalizeConfig(saved) : seedConfigFromOrg(o)
       setConfig(cfg)
+      setSavedJson(designJson(cfg))
       const firstCanvas = cfg.pages[0].sections.find((s) => s.kind === 'canvas')
       setActiveSectionId(firstCanvas?.id ?? cfg.pages[0].sections[0]?.id ?? null)
       setLoading(false)
     })()
     return () => { active = false }
   }, [])
+
+  // ---- unsaved changes ----
+  const dirty = useMemo(() => savedJson !== null && config !== null && designJson(config) !== savedJson, [config, savedJson])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  const exitBuilder = () => navigate('/dashboard?tab=builder')
+  const leave = () => (dirty ? setConfirmLeave(true) : exitBuilder())
+
+  // Status line in the top bar. Errors clear after 6s (longer with a file list);
+  // a new message replaces the old one.
+  const flash = (m, ms = m?.type === 'error' ? (m.details ? 12000 : 6000) : m?.type === 'info' ? 0 : 2500) => {
+    clearTimeout(msgTimer.current)
+    setMsg(m)
+    if (m && ms) msgTimer.current = setTimeout(() => setMsg(null), ms)
+  }
 
   // ---- history ----
   const snapshot = (coalesce = false) => {
@@ -151,6 +193,24 @@ const PageBuilder = () => {
   const deleteEl = (id) => { snapshot(); mapAllElements((els) => els.filter((e) => e.id !== id)); setSelectedId((s) => (s === id ? null : s)) }
   // Position/size change that stays inside the section (arrow keys, X/Y/W inputs).
   const moveEl = (id, patch) => { snapshot(true); mapAllElements((els, p, s) => els.map((e) => (e.id === id ? clampEl({ ...e, ...patch }, p.width, s.height) : e))) }
+  // Button edits that can change the label's width grow the button to fit on one line.
+  const editButton = (id, patch = {}, stylePatch = {}) => {
+    snapshot(true)
+    mapAllElements((els, p, s) => els.map((e) => {
+      if (e.id !== id) return e
+      const next = { ...e, ...patch, style: { ...e.style, ...stylePatch } }
+      return clampEl({ ...next, w: Math.max(e.w, buttonFitWidth(next)) }, p.width, s.height)
+    }))
+  }
+  // Width/height from the panel; with "Lock ratio" on, the other side follows.
+  const resizeEl = (el, dim, v) => {
+    const patch = { [dim]: v }
+    if (el.lockRatio && typeof el.h === 'number' && el.w > 0) {
+      if (dim === 'w') patch.h = Math.max(24, Math.round((v * el.h) / el.w))
+      else patch.w = Math.max(40, Math.round((v * el.w) / el.h))
+    }
+    moveEl(el.id, patch)
+  }
   // Layer order = order in section.elements (later draws on top). dir: 'front' | 'back' | +1 | -1
   const moveLayer = (id, dir) => {
     snapshot()
@@ -185,14 +245,35 @@ const PageBuilder = () => {
     })
   }
 
-  const addToSection = (el) => {
+  // Center of the part of the section that is visible on screen, nudged 24px
+  // down-right past any element already starting there.
+  const placeInView = (el, sec, W) => {
+    const secRect = document.getElementById(`sec-${sec.id}`)?.getBoundingClientRect()
+    const mainRect = mainRef.current?.getBoundingClientRect()
+    const w = Math.min(el.w, W)
+    const h = elHeight(el) ?? (el.style?.fontSize ? Math.round(el.style.fontSize * 1.4) : 40)
+    let x = Math.round(W / 2 - w / 2)
+    let y = Math.round(sec.height / 2 - h / 2)
+    if (secRect && mainRect) {
+      const top = Math.max(secRect.top, mainRect.top)
+      const bottom = Math.min(secRect.bottom, mainRect.bottom)
+      if (bottom > top) y = Math.round((top + bottom) / 2 - secRect.top - h / 2)
+    }
+    const taken = (px, py) => (sec.elements || []).some((e) => Math.abs(e.x - px) < 8 && Math.abs(e.y - py) < 8)
+    for (let i = 0; i < 20 && taken(x, y); i++) { x += 24; y += 24 }
+    return { ...el, x, y }
+  }
+
+  // `place`: put a brand-new element in view (duplicate/paste keep their offset).
+  const addToSection = (el, place = false) => {
     const p = config.pages[current]
     const sec = p.sections.find((s) => s.id === activeSectionId) || p.sections[0]
     if (!sec) {
-      setMsg({ type: 'error', text: 'Add a section first — use the Sections tab.' })
+      flash({ type: 'error', text: 'Add a section first — use the Sections tab.' })
       setTab('sections')
       return
     }
+    if (place) el = placeInView(el, sec, p.width)
     snapshot()
     setConfig((c) => ({
       ...c,
@@ -202,9 +283,10 @@ const PageBuilder = () => {
       } : pg)),
     }))
     setSelectedId(el.id); setSelectedSectionId(null)
+    setTimeout(() => document.getElementById(`el-${el.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50)
   }
-  const addEl = (type) => addToSection(newElement(type, config.accent))
-  const addShape = (shape) => addToSection({ ...newElement('shape', config.accent), shape })
+  const addEl = (type) => addToSection(newElement(type, config.accent), true)
+  const addShape = (shape) => addToSection({ ...newElement('shape', config.accent), shape, ...(shape === 'ellipse' ? { w: 160, h: 160 } : {}) }, true)
   const duplicateEl = (id) => {
     const el = config.pages.flatMap((p) => p.sections).flatMap((s) => s.elements || []).find((e) => e.id === id)
     if (el) addToSection({ ...el, id: crypto.randomUUID(), x: el.x + 24, y: el.y + 24 })
@@ -225,7 +307,18 @@ const PageBuilder = () => {
   const updateComponentProps = (id, patch) => { snapshot(true); patchSection(id, (s) => ({ ...s, props: { ...s.props, ...patch } })) }
   const addSection = (section) => {
     snapshot()
-    setConfig((c) => ({ ...c, pages: c.pages.map((p, pi) => (pi === current ? { ...p, sections: [...p.sections, section] } : p)) }))
+    setConfig((c) => ({
+      ...c,
+      pages: c.pages.map((p, pi) => {
+        if (pi !== current) return p
+        const arr = [...p.sections]
+        const footerAt = arr.length && arr[arr.length - 1].component === 'footer' ? arr.length - 1 : arr.length
+        const at = section.component === 'header' ? 0 : section.component === 'footer' ? arr.length : footerAt
+        arr.splice(at, 0, section)
+        return { ...p, sections: arr }
+      }),
+    }))
+    setTimeout(() => document.getElementById(`sec-${section.id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50)
     setActiveSectionId(section.id)
     if (section.kind === 'component') { setSelectedSectionId(section.id); setSelectedId(null); setTab('design') }
   }
@@ -252,7 +345,10 @@ const PageBuilder = () => {
   }
 
   // ---- page ops ----
-  const addPage = () => { snapshot(); const ni = config.pages.length; setConfig((c) => ({ ...c, pages: [...c.pages, newPage()] })); setCurrent(ni); setSelectedId(null); setSelectedSectionId(null) }
+  // Header/footer start filled from the organization, not placeholders.
+  const addComponent = (key) => addSection(newComponentSection(key, key === 'header' ? orgHeaderProps(org, config.pages) : key === 'footer' ? orgFooterProps(org) : {}))
+  const renamePage = (name) => { snapshot(true); setConfig((c) => ({ ...c, pages: c.pages.map((p, i) => (i === current ? { ...p, name } : p)) })) }
+  const addPage = () => { snapshot(); const ni = config.pages.length; setConfig((c) => ({ ...c, pages: [...c.pages, newPage(`Page ${ni + 1}`)] })); setCurrent(ni); setSelectedId(null); setSelectedSectionId(null) }
   const deletePage = () => { if (config.pages.length <= 1) return; snapshot(); setConfig((c) => ({ ...c, pages: c.pages.filter((_, i) => i !== current) })); setSelectedId(null); setCurrent((i) => Math.max(0, i - 1)) }
 
   // ---- drag (pointer capture) ----
@@ -347,6 +443,11 @@ const PageBuilder = () => {
         let h = r.origH; let y = r.origY
         if (r.corner.includes('s')) h = r.origH + dy
         if (r.corner.includes('n')) { h = r.origH - dy; y = r.origY + dy }
+        // Corner drag with "Lock ratio" on, or Shift held, keeps the proportions.
+        if (r.corner.length === 2 && (el.lockRatio || e.shiftKey)) {
+          h = (patch.w * r.origH) / r.origW
+          if (r.corner.includes('n')) y = r.origY + r.origH - h
+        }
         patch.h = Math.min(H, Math.max(24, Math.round(h)))
         patch.y = Math.max(0, Math.min(H - patch.h, Math.round(y)))
         return { ...el, ...patch }
@@ -414,15 +515,16 @@ const PageBuilder = () => {
     const el = { id: crypto.randomUUID(), type: 'draw', x, y, w, h, vbW: w, vbH: h, points: local, style: { stroke: penColor, strokeWidth: penWidth } }
     snapshot()
     setConfig((c) => ({ ...c, pages: c.pages.map((p, pi) => (pi === current ? { ...p, sections: p.sections.map((s) => (s.id === d.sectionId ? { ...s, elements: [...s.elements, el] } : s)) } : p)) }))
-    setSelectedId(el.id); setTool('select')
+    // Stay in pen mode for the next stroke (Esc or the Pen button stops it).
   }
 
   // keyboard
   useEffect(() => {
     const onKey = (e) => {
       const t = e.target.tagName
-      if (t === 'INPUT' || t === 'TEXTAREA' || e.target.isContentEditable) return
+      if (t === 'INPUT' || t === 'TEXTAREA' || t === 'SELECT' || e.target.isContentEditable) return
       const mod = e.ctrlKey || e.metaKey
+      if (e.key === 'Escape' && tool === 'pen') { setTool('select'); return }
       if (mod && selectedId && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
         e.preventDefault()
         const up = e.code === 'BracketRight'
@@ -447,16 +549,20 @@ const PageBuilder = () => {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId, clipboard, config, current, activeSectionId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [selectedId, clipboard, config, current, activeSectionId, tool]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { if (!menu) return; const close = () => setMenu(null); window.addEventListener('click', close); return () => window.removeEventListener('click', close) }, [menu])
 
+  const badLinks = findBadLinks(config ?? { pages: [] })
   const save = async () => {
-    setSaving(true); setMsg(null)
+    if (badLinks.length) { flash({ type: 'error', text: `Fix ${badLinks.length} invalid link${badLinks.length > 1 ? 's' : ''} before saving. ${LINK_HINT}` }); return false }
+    setSaving(true); flash(null)
+    const json = designJson(config)
     const { error } = await savePageLayout(org.org_id, config)
     setSaving(false)
-    setMsg(error ? { type: 'error', text: error } : { type: 'success', text: 'Design saved.' })
-    if (!error) setTimeout(() => setMsg(null), 2500)
+    flash(error ? { type: 'error', text: error } : { type: 'success', text: 'Design saved.' })
+    if (!error) setSavedJson(json)
+    return !error
   }
 
   // Generic image upload → calls cb(url). Used by component prop editors.
@@ -465,7 +571,7 @@ const PageBuilder = () => {
     setUploading(true)
     const { url, error } = await uploadImage(org.org_id, file, 'block')
     setUploading(false)
-    if (error) return setMsg({ type: 'error', text: error })
+    if (error) return flash({ type: 'error', text: error })
     cb(url)
   }
 
@@ -479,17 +585,16 @@ const PageBuilder = () => {
     const errors = []
     setUploading(true)
     for (let i = 0; i < list.length; i++) {
-      setMsg({ type: 'info', text: `Uploading ${i + 1} of ${list.length}…` })
+      flash({ type: 'info', text: `Uploading ${i + 1} of ${list.length}…` })
       const { url, error } = await uploadImage(org.org_id, list[i], 'block')
-      if (error) errors.push(error)
+      if (error) errors.push(error.includes(list[i].name) ? error : `${list[i].name}: ${error}`)
       else urls.push(url)
     }
     setUploading(false)
     if (urls.length) cb(urls)
-    if (skipped) errors.push(`${skipped} image${skipped > 1 ? 's' : ''} skipped — this block is full.`)
-    if (errors.length) return setMsg({ type: 'error', text: errors[0] + (errors.length > 1 ? ` (+${errors.length - 1} more)` : '') })
-    setMsg({ type: 'success', text: `${urls.length} image${urls.length > 1 ? 's' : ''} added.` })
-    setTimeout(() => setMsg(null), 2500)
+    if (skipped) errors.push(`${files.slice(list.length).map((f) => f.name).join(', ')}: skipped — this block is full.`)
+    if (errors.length) return flash({ type: 'error', text: `${urls.length} added, ${errors.length} not uploaded:`, details: errors })
+    flash({ type: 'success', text: `${urls.length} image${urls.length > 1 ? 's' : ''} added.` })
   }
 
   const uploadMedia = async (file, kind, targetId) => {
@@ -497,8 +602,8 @@ const PageBuilder = () => {
     setUploading(true)
     const { url, error } = await uploadImage(org.org_id, file, kind)
     setUploading(false)
-    if (error) return setMsg({ type: 'error', text: error })
-    if (kind === 'backdrop') return setConfig((c) => ({ ...c, background: { type: 'image', image: url, color: c.background?.color } }))
+    if (error) return flash({ type: 'error', text: error })
+    if (kind === 'backdrop') { snapshot(); return setConfig((c) => ({ ...c, background: { type: 'image', image: url, color: c.background?.color } })) }
     if (kind === 'secbg') return patchSectionBg(targetId, { type: 'image', image: url })
     if (kind === 'headerlogo') return updateComponentProps(targetId, { logo: url })
     if (kind === 'shapefill') return updateStyle(targetId, { fill: 'image', image: url })
@@ -507,7 +612,7 @@ const PageBuilder = () => {
       return setConfig((c) => ({ ...c, pages: c.pages.map((p, pi) => (pi === current ? { ...p, sections: p.sections.map((s) => (s.id === targetId ? { ...s, props: { ...s.props, images: [...(s.props.images || []), url] } } : s)) } : p)) }))
     }
     if (targetId && (kind === 'img' || kind === 'vid')) return updateEl(targetId, { content: url })
-    addToSection({ ...newElement(kind === 'vid' ? 'video' : 'image', config.accent), content: url })
+    addToSection({ ...newElement(kind === 'vid' ? 'video' : 'image', config.accent), content: url }, true)
   }
 
   if (loading) return <div className="flex h-screen items-center justify-center gap-2 text-slate-400"><Loader2 className="h-5 w-5 animate-spin" /> Loading builder…</div>
@@ -551,6 +656,11 @@ const PageBuilder = () => {
   }
 
   const gap = config.sectionGap ?? 16
+  // Choices for nav/footer links: other pages and anchored sections of this page.
+  const linkTargets = [
+    ...config.pages.map((p, i) => ({ label: `Page: ${pageName(p, i)}`, value: `?page=${pageSlug(p, i)}` })),
+    ...page.sections.filter((s) => s.anchor).map((s) => ({ label: `Section: #${s.anchor}`, value: `#${s.anchor}` })),
+  ]
   const sbg = activeSection?.background ?? { type: 'none' }
 
   return (
@@ -558,15 +668,26 @@ const PageBuilder = () => {
       {/* Top bar */}
       <header className="flex items-center justify-between gap-3 border-b border-slate-200 bg-white px-4 py-2.5">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate('/dashboard')} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"><ArrowLeft className="h-4 w-4" /> Dashboard</button>
+          <button onClick={leave} className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-100"><ArrowLeft className="h-4 w-4" /> Dashboard</button>
           <span className="text-sm font-semibold text-slate-800">{org.org_name}</span>
         </div>
         <div className="flex items-center gap-2">
-          {msg && <span className={'text-sm ' + (msg.type === 'success' ? 'text-emerald-600' : msg.type === 'info' ? 'text-slate-500' : 'text-red-600')}>{msg.text}</span>}
+          {msg && (
+            <div className="relative">
+              <span className={'text-sm ' + (msg.type === 'success' ? 'text-emerald-600' : msg.type === 'info' ? 'text-slate-500' : 'text-red-600')}>{msg.text}</span>
+              {msg.details && (
+                <div className="absolute right-0 top-full z-50 mt-2 w-80 rounded-lg border border-red-200 bg-white p-3 text-xs text-slate-700 shadow-lg">
+                  <button onClick={() => flash(null)} className="absolute right-2 top-2 text-slate-400 hover:text-slate-700"><X className="h-4 w-4" /></button>
+                  <ul className="list-disc space-y-1 pl-4 pr-4">{msg.details.map((d, i) => <li key={i}>{d}</li>)}</ul>
+                </div>
+              )}
+            </div>
+          )}
+          {dirty && !saving && <span className="flex items-center gap-1.5 text-xs font-medium text-amber-600"><span className="h-2 w-2 rounded-full bg-amber-500" /> Unsaved changes</span>}
           <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl+Z)" className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"><Undo2 className="h-4 w-4" /></button>
           <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"><Redo2 className="h-4 w-4" /></button>
           <a href={`/org/${slug}`} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-medium text-slate-700 hover:bg-slate-50"><ExternalLink className="h-4 w-4" /> View as public</a>
-          <button onClick={save} disabled={saving} className="flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save</button>
+          <button onClick={save} disabled={saving} title={badLinks.length ? 'Some links are invalid' : 'Save'} className="flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-1.5 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60">{saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Save</button>
         </div>
       </header>
 
@@ -574,7 +695,7 @@ const PageBuilder = () => {
       <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-4 py-1.5">
         <span className="text-xs font-medium text-slate-400">Pages</span>
         {config.pages.map((p, i) => (
-          <button key={p.id} onClick={() => { setCurrent(i); setSelectedId(null); setSelectedSectionId(null); setActiveSectionId(p.sections.find((s) => s.kind === 'canvas')?.id ?? p.sections[0]?.id) }} className={'h-6 w-6 rounded text-xs font-medium transition ' + (i === current ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200')}>{i + 1}</button>
+          <button key={p.id} onClick={() => { setCurrent(i); setSelectedId(null); setSelectedSectionId(null); setActiveSectionId(p.sections.find((s) => s.kind === 'canvas')?.id ?? p.sections[0]?.id) }} className={'h-6 max-w-[10rem] truncate rounded px-2 text-xs font-medium transition ' + (i === current ? 'bg-emerald-700 text-white' : 'bg-slate-100 text-slate-600 hover:bg-slate-200')}>{pageName(p, i)}</button>
         ))}
         <button onClick={addPage} title="Add page" className="flex h-6 w-6 items-center justify-center rounded border border-dashed border-slate-300 text-slate-500 hover:bg-slate-50"><Plus className="h-4 w-4" /></button>
         {config.pages.length > 1 && <button onClick={deletePage} className="ml-2 flex items-center gap-1 text-xs font-medium text-red-500 hover:underline"><Trash2 className="h-3.5 w-3.5" /> Delete page</button>}
@@ -613,6 +734,7 @@ const PageBuilder = () => {
                 </div>
                 <div className="mt-1 rounded-lg border border-slate-200 p-2">
                   <button onClick={() => setTool((t) => (t === 'pen' ? 'select' : 'pen'))} className={'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm font-medium transition ' + (tool === 'pen' ? 'bg-emerald-700 text-white' : 'text-slate-700 hover:bg-slate-50')}><Pen className="h-4 w-4" /> {tool === 'pen' ? 'Drawing… (click to stop)' : 'Pen / draw'}</button>
+                  {tool === 'pen' && <p className="mt-1.5 text-[11px] text-slate-400">Draw as many strokes as you like. Press Esc or click the button to stop.</p>}
                   {tool === 'pen' && (
                     <div className="mt-2 flex items-center gap-3">
                       <label className="flex items-center gap-1.5 text-xs text-slate-500">Color <input type="color" value={penColor} onChange={(e) => setPenColor(e.target.value)} className="h-6 w-6 cursor-pointer rounded border border-slate-300 bg-transparent p-0" /></label>
@@ -635,10 +757,10 @@ const PageBuilder = () => {
                 {Object.entries(COMPONENTS).map(([key, c]) => {
                   const Icon = COMPONENT_ICONS[key] || LayoutGrid
                   return (
-                    <button key={key} onClick={() => addSection(newComponentSection(key))} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50"><Icon className="h-4 w-4" /> {c.label}</button>
+                    <button key={key} onClick={() => addComponent(key)} className="flex w-full items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-left text-sm text-slate-600 hover:bg-slate-50"><Icon className="h-4 w-4" /> {c.label}</button>
                   )
                 })}
-                <p className="pt-2 text-[11px] text-slate-400">Hero &amp; CTA are templates — their text/buttons are editable elements. Sections stack top-to-bottom.</p>
+                <p className="pt-2 text-[11px] text-slate-400">Hero &amp; CTA are templates — their text/buttons are editable elements. A header goes to the top and a footer to the bottom; other sections are added above the footer.</p>
               </>
             )}
             {tab === 'design' && (
@@ -667,6 +789,11 @@ const PageBuilder = () => {
                         )}
                       </div>
                     )}
+                    <label className="mt-3 block">
+                      <span className={label}>Anchor name (optional)</span>
+                      <input className={input + ' mt-1'} placeholder="e.g. activities" value={activeSection.anchor || ''} onChange={(e) => { snapshot(true); patchSection(activeSection.id, (s) => ({ ...s, anchor: anchorSlug(e.target.value) })) }} />
+                      <span className="mt-1 block text-[11px] text-slate-400">{activeSection.anchor ? <>Nav links can point here with <code>#{activeSection.anchor}</code>.</> : 'Lets nav links jump to this section.'}</span>
+                    </label>
                     {activeSection.kind === 'canvas'
                       ? <label className="mt-3 block"><span className={label}>Section height (px)</span><input type="number" className={input + ' mt-1'} value={activeSection.height} onChange={(e) => setSectionHeight(activeSection.id, Number(e.target.value) || 120)} /></label>
                       : <p className="mt-3 text-xs text-slate-400">This section's height auto-fits its content.</p>}
@@ -681,7 +808,8 @@ const PageBuilder = () => {
                   <p className="mt-1 text-[11px] text-slate-400">0px joins sections seamlessly. Same spacing on the public page.</p>
                 </div>
 
-                <label className="block"><span className={label}>Page {current + 1} width (px)</span><input type="number" className={input + ' mt-1'} value={pw(page)} onChange={(e) => { snapshot(true); setConfig((c) => ({ ...c, pages: c.pages.map((p, i) => (i === current ? { ...p, width: Math.max(320, Math.min(maxCanvasWidth(), Number(e.target.value) || 320)) } : p)) })) }} /></label>
+                <label className="block"><span className={label}>Page name</span><input className={input + ' mt-1'} value={page.name ?? ''} placeholder={pageName(page, current)} onChange={(e) => renamePage(e.target.value)} /><span className="mt-1 block text-[11px] text-slate-400">Public address: …?page={pageSlug(page, current)}</span></label>
+                <label className="block"><span className={label}>Page width (px)</span><input type="number" className={input + ' mt-1'} value={pw(page)} onChange={(e) => { snapshot(true); setConfig((c) => ({ ...c, pages: c.pages.map((p, i) => (i === current ? { ...p, width: Math.max(320, Math.min(maxCanvasWidth(), Number(e.target.value) || 320)) } : p)) })) }} /></label>
 
                 <div className="border-t border-slate-100 pt-3">
                   <p className={label}>Backdrop (behind all pages)</p>
@@ -714,7 +842,7 @@ const PageBuilder = () => {
                   <span title={`${secName} section`} className={'p-0.5 ' + (section.id === activeSectionId ? 'text-emerald-600' : 'text-slate-400')}><SecIcon className="h-4 w-4" /></span>
                   <button onClick={() => moveSection(section.id, -1)} disabled={si === 0} title="Move section up" className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronUp className="h-4 w-4" /></button>
                   <button onClick={() => moveSection(section.id, 1)} disabled={si === page.sections.length - 1} title="Move section down" className="p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30"><ChevronDown className="h-4 w-4" /></button>
-                  <button onClick={() => deleteSection(section.id)} title="Delete section" className="p-0.5 text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
+                  <button onClick={() => setDeleteSecId(section.id)} title="Delete section" className="p-0.5 text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
                 </div>
 
                 <div
@@ -776,6 +904,7 @@ const PageBuilder = () => {
               update={(patch) => updateComponentProps(selectedSection.id, patch)}
               onUpload={uploadImageFor}
               onUploadMany={uploadImagesFor}
+              linkTargets={linkTargets}
               uploading={uploading}
             />
           ) : !selected ? (
@@ -794,14 +923,31 @@ const PageBuilder = () => {
                     <button onClick={() => updateStyle(selected.id, { bold: !selected.style.bold })} className={'rounded-md border p-1.5 ' + (selected.style.bold ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}><Bold className="h-4 w-4" /></button>
                     {[['left', AlignLeft], ['center', AlignCenter], ['right', AlignRight]].map(([a, Icon]) => (<button key={a} onClick={() => updateStyle(selected.id, { align: a })} className={'rounded-md border p-1.5 ' + (selected.style.align === a ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}><Icon className="h-4 w-4" /></button>))}
                   </div>
+                  {/* Outline keeps light text readable on light backgrounds (and lets you make hollow letters). */}
+                  <div className="rounded-md border border-slate-200 p-2">
+                    <p className={label}>Outline</p>
+                    <div className="mt-1 flex items-end gap-2">
+                      <label className="flex-1"><span className="text-[11px] text-slate-400">Thickness (0 = off)</span><input type="number" min="0" max="12" className={input + ' mt-0.5'} value={selected.style.outlineWidth ?? 0} onChange={(e) => updateStyle(selected.id, { outlineWidth: Math.max(0, Math.min(12, Number(e.target.value) || 0)) })} /></label>
+                      <label><span className="text-[11px] text-slate-400">Colour</span><input type="color" className="mt-0.5 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.outlineColor || '#000000'} onChange={(e) => updateStyle(selected.id, { outlineColor: e.target.value, outlineWidth: selected.style.outlineWidth || 2 })} /></label>
+                    </div>
+                    <label className="mt-2 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" className="accent-emerald-700" checked={!!selected.style.noFill} onChange={(e) => updateStyle(selected.id, { noFill: e.target.checked, outlineWidth: selected.style.outlineWidth || 2 })} /> Hollow letters (outline only)</label>
+                  </div>
                 </>
               )}
               {selected.type === 'button' && (
                 <>
-                  <label className="block"><span className={label}>Label</span><input className={input + ' mt-1'} value={selected.content} onChange={(e) => updateEl(selected.id, { content: e.target.value })} /></label>
-                  <label className="block"><span className={label}>Link (URL)</span><input className={input + ' mt-1'} value={selected.href || ''} onChange={(e) => updateEl(selected.id, { href: e.target.value })} placeholder="https://facebook.com/..." /></label>
+                  <label className="block"><span className={label}>Label</span><input className={input + ' mt-1'} value={selected.content} onChange={(e) => editButton(selected.id, { content: e.target.value })} /></label>
+                  <label className="block">
+                    <span className={label}>Link</span>
+                    <select className={input + ' mt-1'} value={linkTargets.some((t) => t.value === selected.href) ? selected.href : ''} onChange={(e) => e.target.value && updateEl(selected.id, { href: e.target.value })}>
+                      <option value="">Link to a page or section…</option>
+                      {linkTargets.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
+                    <input className={input + ' mt-1' + (isSafeLink(selected.href) ? '' : ' border-red-400')} value={selected.href || ''} onChange={(e) => updateEl(selected.id, { href: e.target.value })} placeholder="https://facebook.com/..." />
+                    {!isSafeLink(selected.href) && <span className="mt-1 block text-[11px] text-red-600">{LINK_HINT}</span>}
+                  </label>
                   <div className="flex gap-2">
-                    <label className="flex-1"><span className={label}>Font size</span><input type="number" className={input + ' mt-1'} value={selected.style.fontSize} onChange={(e) => updateStyle(selected.id, { fontSize: Number(e.target.value) || 12 })} /></label>
+                    <label className="flex-1"><span className={label}>Font size</span><input type="number" className={input + ' mt-1'} value={selected.style.fontSize} onChange={(e) => editButton(selected.id, {}, { fontSize: Number(e.target.value) || 12 })} /></label>
                     <label><span className={label}>Text</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.color} onChange={(e) => updateStyle(selected.id, { color: e.target.value })} /></label>
                     <label><span className={label}>Fill</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.bg} onChange={(e) => updateStyle(selected.id, { bg: e.target.value })} /></label>
                   </div>
@@ -853,11 +999,22 @@ const PageBuilder = () => {
                   <label className="flex-1"><span className={label}>Thickness</span><input type="number" className={input + ' mt-1'} value={selected.style.strokeWidth} onChange={(e) => updateStyle(selected.id, { strokeWidth: Math.max(1, Number(e.target.value) || 1) })} /></label>
                 </div>
               )}
-              <div className="flex gap-2">
-                <label className="flex-1"><span className={label}>Width</span><input type="number" className={input + ' mt-1'} value={selected.w} onChange={(e) => moveEl(selected.id, { w: Math.max(40, Number(e.target.value) || 40) })} /></label>
-                <label className="flex-1"><span className={label}>X</span><input type="number" className={input + ' mt-1'} value={selected.x} onChange={(e) => moveEl(selected.id, { x: Number(e.target.value) })} /></label>
-                <label className="flex-1"><span className={label}>Y</span><input type="number" className={input + ' mt-1'} value={selected.y} onChange={(e) => moveEl(selected.id, { y: Number(e.target.value) })} /></label>
-              </div>
+              {(() => {
+                const hasH = typeof selected.h === 'number' && selected.type !== 'button'
+                return (
+                  <>
+                    <div className="flex gap-2">
+                      <label className="flex-1"><span className={label}>Width</span><input type="number" className={input + ' mt-1'} value={selected.w} onChange={(e) => resizeEl(selected, 'w', Math.max(40, Number(e.target.value) || 40))} /></label>
+                      {hasH && <label className="flex-1"><span className={label}>Height</span><input type="number" className={input + ' mt-1'} value={selected.h} onChange={(e) => resizeEl(selected, 'h', Math.max(24, Number(e.target.value) || 24))} /></label>}
+                      {hasH && <button onClick={() => updateEl(selected.id, { lockRatio: !selected.lockRatio })} title={selected.lockRatio ? 'Ratio locked (Shift+corner drag also keeps it)' : 'Lock ratio'} className={'mt-5 self-start rounded-md border p-1.5 ' + (selected.lockRatio ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}>{selected.lockRatio ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}</button>}
+                    </div>
+                    <div className="flex gap-2">
+                      <label className="flex-1"><span className={label}>X</span><input type="number" className={input + ' mt-1'} value={selected.x} onChange={(e) => moveEl(selected.id, { x: Number(e.target.value) })} /></label>
+                      <label className="flex-1"><span className={label}>Y</span><input type="number" className={input + ' mt-1'} value={selected.y} onChange={(e) => moveEl(selected.id, { y: Number(e.target.value) })} /></label>
+                    </div>
+                  </>
+                )
+              })()}
               <div>
                 <p className={label}>Layer</p>
                 <div className="mt-1 grid grid-cols-4 gap-1">
@@ -874,6 +1031,30 @@ const PageBuilder = () => {
           )}
         </aside>
       </div>
+
+      {confirmLeave && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onMouseDown={() => setConfirmLeave(false)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+            <h3 className="text-lg font-semibold text-slate-800">Save your changes?</h3>
+            <p className="mt-1 text-sm text-slate-500">You have unsaved changes to your page. If you leave without saving, they will be lost.</p>
+            <div className="mt-6 flex justify-end gap-2">
+              <button onClick={() => setConfirmLeave(false)} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100">Cancel</button>
+              <button onClick={exitBuilder} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50">Discard</button>
+              <button onClick={async () => { if (await save()) exitBuilder(); else setConfirmLeave(false) }} disabled={saving} className="flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-900 disabled:opacity-60">{saving && <Loader2 className="h-4 w-4 animate-spin" />} Save &amp; leave</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteSecId && (
+        <ConfirmModal
+          title="Delete this section?"
+          message="The section and everything in it will be removed. You can undo with Ctrl+Z."
+          confirmLabel="Delete section"
+          onConfirm={() => { deleteSection(deleteSecId); setDeleteSecId(null) }}
+          onClose={() => setDeleteSecId(null)}
+        />
+      )}
 
       {menu && (
         <div className="fixed z-50 w-60 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 text-sm shadow-lg" style={{ left: menu.x, top: menu.y }}>

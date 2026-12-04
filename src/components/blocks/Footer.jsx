@@ -1,3 +1,5 @@
+import { safeHref } from '../../lib/links'
+
 const Footer = ({ props = {}, editable = false, transparent = false }) => {
   const links = Array.isArray(props.links) ? props.links : []
   return (
@@ -9,7 +11,7 @@ const Footer = ({ props = {}, editable = false, transparent = false }) => {
               editable ? (
                 <span key={i} className="text-sm">{l.label || 'Link'}</span>
               ) : (
-                <a key={i} href={l.href || '#'} className="text-sm transition hover:underline">{l.label || 'Link'}</a>
+                <a key={i} href={safeHref(l.href)} className="text-sm transition hover:underline">{l.label || 'Link'}</a>
               ),
             )}
           </nav>

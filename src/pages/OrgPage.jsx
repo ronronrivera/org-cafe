@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react'
 import OrgPageView from '../components/OrgPageView'
 import { getOrgPageBySlug } from '../lib/orgPage'
 import { seedConfigFromOrg } from '../lib/pageBuilder'
+import { setDocumentTitle } from '../lib/documentTitle'
 
 const OrgPage = () => {
   const { slug } = useParams()
@@ -25,6 +26,11 @@ const OrgPage = () => {
       active = false
     }
   }, [slug])
+
+  // Tab shows the organization's name once it has loaded.
+  useEffect(() => {
+    setDocumentTitle(loading ? 'Organization' : data?.org?.org_name || 'Organization not found')
+  }, [loading, data])
 
   if (loading) {
     return (

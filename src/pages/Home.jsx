@@ -43,7 +43,7 @@ const FEATURES = [
   },
 ]
 
-const CATEGORIES = ['Academic', 'Cultural', 'Recreation', 'Environmental', 'Technical', 'Religious']
+const CATEGORIES = ['Academics', 'Student Interest', 'Religious Organizations Council']
 
 const Home = () => {
   const navigate = useNavigate()
@@ -62,7 +62,7 @@ const Home = () => {
             Discover Every CSU Student Organization in One Place
           </h1>
           <p className="mx-auto mt-5 max-w-2xl text-base text-teal-50/95 drop-shadow-sm md:text-lg">
-            Organization Café brings all recognized Caraga State University organizations together —
+            LCO &amp; Organization brings all recognized Caraga State University organizations together —
             browse profiles, follow activities and announcements, and check your LCO fee clearance,
             all without an account.
           </p>
@@ -184,7 +184,7 @@ const Home = () => {
 
       {/* Footer */}
       <footer className="bg-[#012b2c] py-6 text-center text-sm text-teal-100/50">
-        © 2026 Organization Café — Caraga State University
+        © 2026 LCO &amp; Organization — Caraga State University
       </footer>
     </div>
   )

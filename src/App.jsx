@@ -13,6 +13,19 @@ import Profile from './pages/Profile'
 import FeeClearance from './pages/FeeClearance'
 import { supabase } from './lib/supabaseClient'
 import { getCurrentRole, signOut } from './lib/auth'
+import { setDocumentTitle } from './lib/documentTitle'
+
+// Tab title per route. Org pages (/org/:slug) set their own title (the org's name).
+const ROUTE_TITLES = {
+  '/': 'Home',
+  '/organizations': 'Organizations',
+  '/payment': 'Fee Clearance',
+  '/login': 'Login',
+  '/profile': 'Profile',
+  '/admin': 'Admin',
+  '/dashboard': 'My Organization',
+  '/dashboard/builder': 'Page Builder',
+}
 
 const FullPageLoader = () => (
   <div className="flex items-center justify-center gap-2 py-24 text-slate-400">
@@ -48,7 +61,11 @@ const App = () => {
   const [session, setSession] = useState(null)
   const [authReady, setAuthReady] = useState(false)
   const [role, setRole] = useState(null)
-  const [roleResolved, setRoleResolved] = useState(false)
+  // The user id the current `role` was resolved for. "Resolved" is derived from
+  // it, so a session that just arrived is never treated as resolved with the
+  // previous (logged-out) role — that race used to bounce /admin and
+  // /dashboard/builder to Home on reload or direct link.
+  const [roleUserId, setRoleUserId] = useState(undefined)
 
   // Supabase auth state is the source of truth for whether someone is logged in.
   useEffect(() => {
@@ -64,20 +81,16 @@ const App = () => {
 
   // Resolve role when the user changes (stable id avoids refresh loops).
   const userId = session?.user?.id ?? null
+  const roleResolved = authReady && roleUserId === userId
   useEffect(() => {
-    if (!userId) {
-      setRole(null)
-      setRoleResolved(true)
-      return
-    }
-    setRoleResolved(false)
     let active = true
-    getCurrentRole().then((r) => {
+    ;(async () => {
+      const r = userId ? await getCurrentRole() : null
       if (active) {
         setRole(r)
-        setRoleResolved(true)
+        setRoleUserId(userId)
       }
-    })
+    })()
     return () => {
       active = false
     }
@@ -87,6 +100,10 @@ const App = () => {
     await signOut()
     navigate('/')
   }
+
+  useEffect(() => {
+    if (!pathname.startsWith('/org/')) setDocumentTitle(ROUTE_TITLES[pathname.replace(/\/+$/, '') || '/'])
+  }, [pathname])
 
   // Shared guard props so the module-level <Guard> knows the current auth state.
   const guardProps = { authReady, session, roleResolved, role }

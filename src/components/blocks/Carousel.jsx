@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Images } from 'lucide-react'
 import Lightbox from '../Lightbox'
 
-// A pre-built, configurable component block. Props: { images: [url], height, interval, rounded }.
+// A pre-built, configurable component block.
+// Props: { images: [url], height, interval, rounded, title, subtitle,
+//          fit: 'cover' | 'contain', autoHeight (use the first image's proportions) }.
 const Carousel = ({ props = {}, editable = false }) => {
   const images = Array.isArray(props.images) ? props.images : []
   const height = props.height || 360
@@ -10,6 +12,9 @@ const Carousel = ({ props = {}, editable = false }) => {
   const interval = props.interval || 3500
   const [i, setI] = useState(0)
   const [open, setOpen] = useState(null)
+  const [ratio, setRatio] = useState(null) // first image width ÷ height, for autoHeight
+  const fit = props.fit === 'contain' ? 'object-contain' : 'object-cover'
+  const box = props.autoHeight && ratio ? { aspectRatio: ratio } : { height }
 
   useEffect(() => {
     if (editable || images.length < 2 || open !== null) return
@@ -19,18 +24,30 @@ const Carousel = ({ props = {}, editable = false }) => {
 
   const go = (d) => (e) => { e.stopPropagation(); setI((v) => (v + d + images.length) % images.length) }
 
+  const heading = (props.title || props.subtitle) && (
+    <div className="px-8 pb-4 pt-8 text-center">
+      {props.title && <h2 className="text-2xl font-bold text-slate-800 md:text-3xl">{props.title}</h2>}
+      {props.subtitle && <p className="mt-1 text-slate-500">{props.subtitle}</p>}
+    </div>
+  )
+
   if (images.length === 0) {
     return (
-      <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-sm text-slate-400" style={{ height }}>
-        <Images className="h-5 w-5" /> Carousel — add images in the panel
+      <div>
+        {heading}
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50 text-sm text-slate-400" style={{ height }}>
+          <Images className="h-5 w-5" /> Carousel — add images in the panel
+        </div>
       </div>
     )
   }
 
   return (
+    <div>
+    {heading}
     <div
       className={'relative overflow-hidden' + (editable ? '' : ' cursor-zoom-in')}
-      style={{ height, borderRadius: rounded }}
+      style={{ ...box, borderRadius: rounded }}
       onClick={editable ? undefined : () => setOpen(i)}
     >
       {images.map((src, idx) => (
@@ -38,7 +55,8 @@ const Carousel = ({ props = {}, editable = false }) => {
           key={idx}
           src={src}
           alt=""
-          className="absolute inset-0 h-full w-full object-cover transition-opacity duration-700"
+          onLoad={idx === 0 ? (e) => e.currentTarget.naturalHeight && setRatio(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight) : undefined}
+          className={'absolute inset-0 h-full w-full transition-opacity duration-700 ' + fit}
           style={{ opacity: idx === i ? 1 : 0 }}
         />
       ))}
@@ -58,6 +76,7 @@ const Carousel = ({ props = {}, editable = false }) => {
         </>
       )}
       {open !== null && <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
+    </div>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ReceiptText, Search, Loader2, CheckCircle2, XCircle } from 'lucide-react'
+import { ReceiptText, Search, Loader2, CheckCircle2, SearchX } from 'lucide-react'
 import { lookupFeeStatus } from '../lib/fees'
 
 // SRS §3.5 public lookup: one student ID in, only "Paid" / "Not Paid" out.
@@ -47,7 +47,7 @@ const FeeClearance = () => {
             inputMode="numeric"
             value={studentId}
             onChange={(e) => setStudentId(e.target.value)}
-            placeholder="Student ID, e.g. 251-01479"
+            placeholder="Student ID, e.g. 000-00000"
             aria-label="Student ID"
             className="w-full bg-transparent py-2 text-sm text-slate-700 outline-none placeholder:text-slate-400"
           />
@@ -64,25 +64,33 @@ const FeeClearance = () => {
 
       {error && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error}</p>}
 
+      {/* The tracker only lists IDs that paid, so a missing ID may also be a typo —
+          show "No record found" in amber rather than a red "Not Paid". */}
       {result && (
         <div
           className={
             'mt-6 flex animate-fade-in-up items-center gap-4 rounded-xl p-5 ring-1 ' +
-            (paid ? 'bg-emerald-50 ring-emerald-200' : 'bg-red-50 ring-red-200')
+            (paid ? 'bg-emerald-50 ring-emerald-200' : 'bg-amber-50 ring-amber-200')
           }
         >
           {paid ? (
             <CheckCircle2 className="h-10 w-10 shrink-0 text-emerald-600" />
           ) : (
-            <XCircle className="h-10 w-10 shrink-0 text-red-500" />
+            <SearchX className="h-10 w-10 shrink-0 text-amber-500" />
           )}
           <div>
-            <p className="text-sm text-slate-500">{result.student_id}</p>
-            <p className={'text-xl font-bold ' + (paid ? 'text-emerald-800' : 'text-red-700')}>{result.status}</p>
-            {!paid && (
-              <p className="mt-1 text-xs text-slate-500">
-                No payment is recorded for this ID. If you've paid, bring your official receipt to the LCO office.
-              </p>
+            {paid ? (
+              <>
+                <p className="text-sm text-slate-500">{result.student_id}</p>
+                <p className="text-xl font-bold text-emerald-800">Paid</p>
+              </>
+            ) : (
+              <>
+                <p className="text-lg font-bold text-amber-800">No record found for {result.student_id}</p>
+                <p className="mt-1 text-xs text-slate-600">
+                  Check that the ID is correct. If you paid, bring your official receipt to the LCO office.
+                </p>
+              </>
             )}
           </div>
         </div>

@@ -32,7 +32,7 @@ function clean(input: Partial<Rec> | undefined): Rec | string {
   // Values are written with USER_ENTERED (so dates become real dates); block
   // anything Sheets would treat as a formula.
   if (FIELDS.some((f) => /^[=+@]/.test(rec[f]))) return 'Values cannot start with =, + or @.'
-  if (!ID_PATTERN.test(rec.student_id)) return 'ID Number must look like 251-01479.'
+  if (!ID_PATTERN.test(rec.student_id)) return 'ID Number must look like 000-00000.'
   if (!rec.name) return "Student's name is required."
   if (!rec.received_by) return 'Received by is required.'
   if (!rec.date) return 'Date of collection is required.'

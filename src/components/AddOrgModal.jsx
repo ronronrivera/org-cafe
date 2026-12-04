@@ -3,6 +3,7 @@ import { X, ArrowLeft, ArrowRight, Plus, Loader2, ImagePlus, Copy, Check, KeyRou
 import OrganizationCard from './OrganizationCard'
 import { createOrganization } from '../lib/organizations'
 import { createOrgRep } from '../lib/orgReps'
+import { isFacebookLink, FB_HINT } from '../lib/links'
 
 const EMPTY = {
   org_name: '',
@@ -76,6 +77,7 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
   }
 
   const submit = async () => {
+    if (!isFacebookLink(form.fb_page_link)) return setError(FB_HINT)
     setSubmitting(true)
     setError(null)
 
@@ -209,7 +211,7 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
         </div>
 
         {/* Progress dots */}
-        <div className="flex gap-1.5 px-6 pt-4">
+        <div className="relative z-10 flex gap-1.5 bg-white px-6 pb-1 pt-4">
           {STEPS.map((_, i) => (
             <span
               key={i}
@@ -326,6 +328,7 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
                       value={form.fb_page_link}
                       onChange={(e) => setForm({ ...form, fb_page_link: e.target.value })}
                     />
+                    {!isFacebookLink(form.fb_page_link) && <span className="mt-1 block text-xs text-red-600">{FB_HINT}</span>}
                   </label>
                   <p className="text-xs text-slate-400">
                     The join form link is set later by the organization's representative.
@@ -351,7 +354,7 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
           {isLast ? (
             <button
               onClick={submit}
-              disabled={submitting}
+              disabled={submitting || !isFacebookLink(form.fb_page_link)}
               className="flex items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:opacity-60"
             >
               {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}

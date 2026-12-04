@@ -1,4 +1,5 @@
 import { getEmbedUrl, elHeight } from '../lib/pageBuilder'
+import { safeHref } from '../lib/links'
 
 // Clip paths for shapes, so a colour or an image fill takes the same outline.
 const SHAPE_CLIP = { triangle: 'polygon(50% 0, 100% 100%, 0 100%)' }
@@ -76,13 +77,16 @@ const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) =
       boxSizing: 'border-box',
       cursor: editable ? 'move' : 'pointer',
       userSelect: 'none',
+      whiteSpace: 'nowrap', // the builder grows the width to fit the label
+      overflow: 'hidden',
+      textOverflow: 'ellipsis',
       ...(hasH
         ? { height: el.h, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '0 18px' }
         : { display: 'inline-block', textAlign: 'center', padding: '10px 18px' }),
     }
     if (editable) return <div style={style}>{el.content}</div>
     return (
-      <a href={el.href || '#'} target="_blank" rel="noopener noreferrer" style={style}>
+      <a href={safeHref(el.href)} target={el.href?.startsWith('#') || el.href?.startsWith('?') ? undefined : '_blank'} rel="noopener noreferrer" style={style}>
         {el.content}
       </a>
     )
@@ -120,13 +124,16 @@ const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) =
     )
   }
 
-  // text / heading
+  // text / heading — optional outline (stroke drawn behind the fill via paint-order,
+  // so it doesn't eat into thin letters) and "no fill" for hollow lettering.
+  const outline = s.outlineWidth > 0 ? { WebkitTextStroke: `${s.outlineWidth * 2}px ${s.outlineColor || '#000000'}`, paintOrder: 'stroke fill' } : {}
   return (
     <div
       style={{
         ...base,
+        ...outline,
         fontSize: s.fontSize,
-        color: s.color,
+        color: s.noFill ? 'transparent' : s.color,
         fontWeight: s.bold ? 700 : 400,
         textAlign: s.align || 'left',
         lineHeight: 1.3,

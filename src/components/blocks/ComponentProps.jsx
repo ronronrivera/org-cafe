@@ -1,4 +1,5 @@
 import { Trash2, Plus, Image as ImageIcon, Loader2 } from 'lucide-react'
+import { isSafeLink, LINK_HINT } from '../../lib/links'
 
 const L = 'text-xs font-medium text-slate-500'
 const I = 'w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
@@ -37,25 +38,43 @@ const Color = ({ label, value, onChange }) => (
   <label><span className={L}>{label}</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={value || '#000000'} onChange={(e) => onChange(e.target.value)} /></label>
 )
 
-const Links = ({ links = [], set }) => (
+// `targets`: [{ label, value }] — this design's pages (?page=…) and anchored sections (#…).
+const Links = ({ links = [], set, targets = [] }) => (
   <div className="space-y-2">
-    {links.map((lnk, idx) => (
-      <div key={idx} className="rounded-md border border-slate-200 p-2">
-        <div className="flex items-center gap-1">
-          <input className={I} placeholder="Label" value={lnk.label} onChange={(e) => set(links.map((x, k) => (k === idx ? { ...x, label: e.target.value } : x)))} />
-          <button onClick={() => set(links.filter((_, k) => k !== idx))} className="p-1 text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
+    {links.map((lnk, idx) => {
+      const setHref = (href) => set(links.map((x, k) => (k === idx ? { ...x, href } : x)))
+      return (
+        <div key={idx} className="rounded-md border border-slate-200 p-2">
+          <div className="flex items-center gap-1">
+            <input className={I} placeholder="Label" value={lnk.label} onChange={(e) => set(links.map((x, k) => (k === idx ? { ...x, label: e.target.value } : x)))} />
+            <button onClick={() => set(links.filter((_, k) => k !== idx))} className="p-1 text-red-500 hover:text-red-700"><Trash2 className="h-4 w-4" /></button>
+          </div>
+          {targets.length > 0 && (
+            <select className={I + ' mt-1'} value={targets.some((t) => t.value === lnk.href) ? lnk.href : ''} onChange={(e) => e.target.value && setHref(e.target.value)}>
+              <option value="">Link to a page or section…</option>
+              {targets.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+            </select>
+          )}
+          <input className={I + ' mt-1' + (isSafeLink(lnk.href) ? '' : ' border-red-400')} placeholder="https://… or #section" value={lnk.href} onChange={(e) => setHref(e.target.value)} />
+          {!isSafeLink(lnk.href) && <p className="mt-1 text-[11px] text-red-600">{LINK_HINT}</p>}
         </div>
-        <input className={I + ' mt-1'} placeholder="https://…" value={lnk.href} onChange={(e) => set(links.map((x, k) => (k === idx ? { ...x, href: e.target.value } : x)))} />
-      </div>
-    ))}
+      )
+    })}
     <button onClick={() => set([...links, { label: 'Link', href: '#' }])} className="flex w-full items-center justify-center gap-1.5 rounded-md border border-dashed border-slate-300 py-1.5 text-xs font-medium text-slate-500 hover:bg-slate-50"><Plus className="h-4 w-4" /> Add link</button>
   </div>
+)
+
+const TitleFields = ({ p, set }) => (
+  <>
+    <label className="block"><span className={L}>Title (optional)</span><input className={I + ' mt-1'} placeholder="e.g. Photos" value={p.title || ''} onChange={(e) => set({ title: e.target.value })} /></label>
+    <label className="block"><span className={L}>Subtitle (optional)</span><input className={I + ' mt-1'} value={p.subtitle || ''} onChange={(e) => set({ subtitle: e.target.value })} /></label>
+  </>
 )
 
 // One editor for every component block. `update(patch)` merges into props;
 // `onUpload(file, cb)` uploads an image then calls cb(url).
 // `onUploadMany(files, max, cb)` uploads up to `max` images in turn, then calls cb(urls).
-const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading }) => {
+const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, linkTargets = [] }) => {
   const p = section.props
   const set = (patch) => update(patch)
 
@@ -66,7 +85,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading }) 
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Header / Nav</p>
           <label className="block"><span className={L}>Title</span><input className={I + ' mt-1'} value={p.title || ''} onChange={(e) => set({ title: e.target.value })} /></label>
           <div><p className={L}>Logo</p><div className="mt-1 flex items-center gap-2">{p.logo && <img src={p.logo} alt="" className="h-8 w-8 rounded object-cover" />}<FileBtn onUpload={onUpload} uploading={uploading} cb={(url) => set({ logo: url })} />{p.logo && <button onClick={() => set({ logo: '' })} className="text-xs text-red-500 hover:underline">Remove</button>}</div></div>
-          <div><p className={L}>Nav links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} /></div></div>
+          <div><p className={L}>Nav links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} targets={linkTargets} /></div></div>
           <div className="flex gap-4"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
@@ -146,6 +165,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading }) 
       return (
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Gallery</p>
+          <TitleFields p={p} set={set} />
           <label className="block"><span className={L}>Columns</span><input type="number" min="1" max="5" className={I + ' mt-1'} value={p.columns} onChange={(e) => set({ columns: Math.max(1, Math.min(5, Number(e.target.value) || 1)) })} /></label>
           <ImageList images={p.images} set={set} onUploadMany={onUploadMany} uploading={uploading} />
         </div>
@@ -154,8 +174,14 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading }) 
       return (
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Carousel</p>
+          <TitleFields p={p} set={set} />
           <ImageList images={p.images} set={set} onUploadMany={onUploadMany} uploading={uploading} />
-          <label className="block"><span className={L}>Height</span><input type="number" className={I + ' mt-1'} value={p.height} onChange={(e) => set({ height: Number(e.target.value) || 200 })} /></label>
+          <div>
+            <p className={L}>Image fit</p>
+            <div className="mt-1 flex gap-2">{[['cover', 'Fill'], ['contain', 'Show whole image']].map(([v, n]) => (<button key={v} onClick={() => set({ fit: v })} className={'flex-1 rounded-md border px-2 py-1 text-xs font-medium ' + ((p.fit || 'cover') === v ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600')}>{n}</button>))}</div>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={!!p.autoHeight} onChange={(e) => set({ autoHeight: e.target.checked })} className="accent-emerald-700" /> Auto height (match the first image)</label>
+          {!p.autoHeight && <label className="block"><span className={L}>Height</span><input type="number" className={I + ' mt-1'} value={p.height} onChange={(e) => set({ height: Number(e.target.value) || 200 })} /></label>}
           <label className="block"><span className={L}>Auto-rotate (ms)</span><input type="number" className={I + ' mt-1'} value={p.interval} onChange={(e) => set({ interval: Number(e.target.value) || 3500 })} /></label>
           <label className="block"><span className={L}>Corner radius</span><input type="number" className={I + ' mt-1'} value={p.rounded} onChange={(e) => set({ rounded: Number(e.target.value) })} /></label>
         </div>
@@ -165,7 +191,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading }) 
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Footer</p>
           <label className="block"><span className={L}>Text</span><input className={I + ' mt-1'} value={p.text} onChange={(e) => set({ text: e.target.value })} /></label>
-          <div><p className={L}>Links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} /></div></div>
+          <div><p className={L}>Links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} targets={linkTargets} /></div></div>
           <div className="flex gap-4"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )

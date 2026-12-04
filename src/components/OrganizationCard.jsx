@@ -17,7 +17,7 @@ const OrganizationCard = ({ org, index = 0 }) => {
 
   return (
     <article
-      className="group animate-fade-in-up overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 transition duration-300 hover:-translate-y-1 hover:shadow-xl"
+      className="group flex h-full animate-fade-in-up flex-col overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200 transition duration-300 hover:-translate-y-1 hover:shadow-xl"
       style={{ animationDelay: `${index * 80}ms` }}
     >
       {/* Header: real background image if set, else the accent gradient */}
@@ -42,7 +42,7 @@ const OrganizationCard = ({ org, index = 0 }) => {
         )}
       </div>
 
-      <div className="p-5">
+      <div className="flex flex-1 flex-col p-5">
         <h3 className="text-lg font-bold text-slate-800">{org.org_name || 'Organization name'}</h3>
         {org.abbreviation && <p className="text-sm text-slate-400">({org.abbreviation})</p>}
 
@@ -52,11 +52,11 @@ const OrganizationCard = ({ org, index = 0 }) => {
           </span>
         )}
 
-        <p className="mt-3 text-sm leading-relaxed text-slate-500">
+        <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-slate-500">
           {org.description || 'Organization description will appear here.'}
         </p>
 
-        <div className="mt-5 flex gap-3">
+        <div className="mt-auto flex gap-3 pt-5">
           <a
             href={org.fb_page_link}
             target="_blank"

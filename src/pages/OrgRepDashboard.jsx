@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Loader2, Save, ImagePlus, SquarePen, LayoutTemplate, ExternalLink } from 'lucide-react'
 import OrganizationCard from '../components/OrganizationCard'
 import { getMyOrganization, updateOrganization } from '../lib/organizations'
 import { slugify } from '../lib/slug'
+import { isFacebookLink, FB_HINT } from '../lib/links'
 
 const TABS = [
   { id: 'card', label: 'Organization Card', icon: SquarePen },
@@ -12,7 +13,10 @@ const TABS = [
 
 const OrgRepDashboard = () => {
   const navigate = useNavigate()
-  const [tab, setTab] = useState('card')
+  // ?tab=builder brings you back to the Page Builder tab when leaving the builder.
+  const [params, setParams] = useSearchParams()
+  const tab = TABS.some((t) => t.id === params.get('tab')) ? params.get('tab') : 'card'
+  const setTab = (id) => setParams(id === 'card' ? {} : { tab: id }, { replace: true })
   const [org, setOrg] = useState(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(null)
@@ -66,6 +70,10 @@ const OrgRepDashboard = () => {
     setMsg(null)
     if (!form.org_name.trim()) {
       setMsg({ type: 'error', text: 'Organization name is required.' })
+      return
+    }
+    if (!isFacebookLink(form.fb_page_link)) {
+      setMsg({ type: 'error', text: FB_HINT })
       return
     }
     setSaving(true)
@@ -221,6 +229,7 @@ const OrgRepDashboard = () => {
                 value={form.fb_page_link}
                 onChange={(e) => setForm({ ...form, fb_page_link: e.target.value })}
               />
+              {!isFacebookLink(form.fb_page_link) && <span className="mt-1 block text-xs text-red-600">{FB_HINT}</span>}
             </label>
 
             <label className="block text-sm text-slate-600">
@@ -239,7 +248,7 @@ const OrgRepDashboard = () => {
 
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || !isFacebookLink(form.fb_page_link)}
               className="flex items-center gap-2 rounded-lg bg-emerald-800 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-900 disabled:opacity-60"
             >
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
