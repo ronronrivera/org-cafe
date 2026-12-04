@@ -16,7 +16,7 @@ import { getMyOrganization, uploadImage } from '../lib/organizations'
 import {
   getPageLayout, savePageLayout, normalizeConfig, seedConfigFromOrg, newElement,
   newPage, newCanvasSection, newComponentSection, newTemplateSection, TEMPLATES, PRESET_COLORS, CANVAS_W, COMPONENTS,
-  elHeight, sectionBgStyle, SECTION_GAPS, pageName, pageSlug, anchorSlug, orgHeaderProps, orgFooterProps, findBadLinks,
+  elHeight, getEmbedUrl, sectionBgStyle, SECTION_GAPS, pageName, pageSlug, anchorSlug, orgHeaderProps, orgFooterProps, findBadLinks,
 } from '../lib/pageBuilder'
 import { slugify } from '../lib/slug'
 import { isSafeLink, LINK_HINT } from '../lib/links'
@@ -205,7 +205,7 @@ const PageBuilder = () => {
   // Width/height from the panel; with "Lock ratio" on, the other side follows.
   // Images keep their proportions by default (lock on); with the lock off a typed
   // height is stored as `h` and the picture is cropped to fill the box.
-  const isLocked = (el) => el.lockRatio ?? el.type === 'image'
+  const isLocked = (el) => el.lockRatio ?? (el.type === 'image' || el.type === 'video')
   const resizeEl = (el, dim, v) => {
     const patch = { [dim]: v }
     const curH = elHeight(el)
@@ -428,7 +428,7 @@ const PageBuilder = () => {
     snapshot()
     setActiveSectionId(sectionId)
     // Top/bottom handles on an image start from its current (proportional) height.
-    const origH = typeof el.h === 'number' ? el.h : el.type === 'image' && corner.length === 1 && 'ns'.includes(corner) ? elHeight(el) ?? undefined : undefined
+    const origH = typeof el.h === 'number' ? el.h : (el.type === 'image' || el.type === 'video') && corner.length === 1 && 'ns'.includes(corner) ? elHeight(el) ?? undefined : undefined
     resizeRef.current = { id: el.id, corner, startX: e.clientX, startY: e.clientY, origW: el.w, origX: el.x, origH, origY: el.y, pid: e.pointerId }
   }
   const onResizeMove = (e) => {
@@ -656,7 +656,7 @@ const PageBuilder = () => {
       ['sw', { left: -6, bottom: -6, cursor: 'nesw-resize' }],
       ['se', { right: -6, bottom: -6, cursor: 'nwse-resize' }],
     ]
-    const handles = el.type === 'image' || el.type === 'button' ? [...corners, ...edges] : [...corners, edges[0], edges[1]]
+    const handles = ['image', 'video', 'button'].includes(el.type) ? [...corners, ...edges] : [...corners, edges[0], edges[1]]
     return handles.map(([corner, pos]) => (
       <div key={corner} onPointerDown={(e) => onResizeDown(e, el, corner, sectionId)} onPointerMove={onResizeMove} onPointerUp={onResizeUp} className="absolute h-3 w-3 rounded-full border-2 border-blue-500 bg-white" style={{ position: 'absolute', ...pos, touchAction: 'none' }} />
     ))
@@ -992,6 +992,12 @@ const PageBuilder = () => {
                   <label className="block"><span className={label}>Video URL</span><input className={input + ' mt-1'} value={selected.content} onChange={(e) => updateEl(selected.id, { content: e.target.value })} placeholder="https://youtube.com/watch?v=..." /></label>
                   <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-600">{uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Film className="h-4 w-4" />}<span className="rounded-md border border-slate-200 px-2 py-1 hover:bg-slate-50">Upload video</span><input type="file" accept="video/*" className="hidden" onChange={(e) => uploadMedia(e.target.files?.[0], 'vid', selected.id)} /></label>
                   <label className="block"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>
+                  {typeof selected.h === 'number' && !getEmbedUrl(selected.content) && (
+                    <div>
+                      <p className={label}>Fit in box</p>
+                      <div className="mt-1 flex gap-2">{[['cover', 'Fill (crop)'], ['contain', 'Show whole video']].map(([v, n]) => (<button key={v} onClick={() => updateStyle(selected.id, { fit: v })} className={toggleBtn((selected.style.fit || 'cover') === v)}>{n}</button>))}</div>
+                    </div>
+                  )}
                 </>
               )}
               {selected.type === 'shape' && (
@@ -1025,7 +1031,7 @@ const PageBuilder = () => {
               )}
               {(() => {
                 const shownH = elHeight(selected)
-                const hasH = shownH != null && selected.type !== 'video'
+                const hasH = shownH != null
                 const locked = isLocked(selected)
                 return (
                   <>
@@ -1034,7 +1040,7 @@ const PageBuilder = () => {
                       {hasH && <label className="flex-1"><span className={label}>Height</span><input type="number" className={input + ' mt-1'} value={shownH} onChange={(e) => resizeEl(selected, 'h', Math.max(24, Number(e.target.value) || 24))} /></label>}
                       {hasH && selected.type !== 'button' && <button onClick={() => updateEl(selected.id, { lockRatio: !locked })} title={locked ? 'Proportions locked (click to set width and height freely)' : 'Lock proportions (Shift+corner drag also keeps them)'} className={'mt-5 self-start rounded-md border p-1.5 ' + (locked ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}>{locked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}</button>}
                     </div>
-                    {selected.type === 'image' && typeof selected.h === 'number' && (
+                    {(selected.type === 'image' || selected.type === 'video') && typeof selected.h === 'number' && (
                       <button onClick={() => updateEl(selected.id, { h: undefined })} className="text-xs font-medium text-emerald-700 hover:underline">Reset to original proportions</button>
                     )}
                     <div className="flex gap-2">

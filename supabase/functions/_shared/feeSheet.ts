@@ -168,6 +168,21 @@ export async function appendRow(sheet: Sheet, rec: Record<Field, string>) {
   )
 }
 
+/** Delete one whole sheet row (the rows below move up). */
+export async function deleteRow(row: number) {
+  // Structural edits need the tab's numeric sheetId, not its name.
+  const { sheets: tabs = [] } = await sheets('?fields=sheets.properties(sheetId,title)')
+  const name = Deno.env.get('FEE_SHEET_TAB')
+  const target = name ? tabs.find((t: { properties: { title: string } }) => t.properties.title === name) : tabs[0]
+  if (!target) throw new Error(`Fee sheet tab "${name}" not found.`)
+  await sheets(':batchUpdate', {
+    method: 'POST',
+    body: JSON.stringify({
+      requests: [{ deleteDimension: { range: { sheetId: target.properties.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }],
+    }),
+  })
+}
+
 /** Overwrite only the mapped columns of one sheet row. */
 export async function updateRow(sheet: Sheet, row: number, rec: Record<Field, string>) {
   const data = FIELDS.map((f) => ({

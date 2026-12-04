@@ -61,6 +61,9 @@ export const addFeeRow = (record) => invoke('fee-sheet', { action: 'add', record
 export const updateFeeRow = (original, record) =>
   invoke('fee-sheet', { action: 'update', row: original.row, original, record })
 
+/** Admin: delete one row; refused if the row no longer matches `original`. */
+export const deleteFeeRow = (original) => invoke('fee-sheet', { action: 'delete', row: original.row, original })
+
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
 
 /** "19 January 2026" (the sheet's style) → "2026-01-19" for <input type="date">; '' if unparseable. */

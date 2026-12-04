@@ -5,6 +5,7 @@
 //   { action: 'list' }                        → all rows
 //   { action: 'add', record }                 → append a payment row
 //   { action: 'update', row, original, record } → edit one row in place
+//   { action: 'delete', row, original }       → delete one row
 //
 // Rows have no stable id in the sheet (people sort and insert rows), so an
 // update carries the row's values as the admin last saw them; if that row no
@@ -15,7 +16,7 @@
 // Deploy: supabase functions deploy fee-sheet
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { cors, json, readSheet, appendRow, updateRow, normId, FIELDS, type Field } from '../_shared/feeSheet.ts'
+import { cors, json, readSheet, appendRow, updateRow, deleteRow, normId, FIELDS, type Field } from '../_shared/feeSheet.ts'
 
 const ID_PATTERN = /^\d{2,4}-\d{4,6}$/
 // Keep in sync with FEE_RULES in src/lib/fees.js.
@@ -90,11 +91,22 @@ Deno.serve(async (req) => {
       return json({ ok: true })
     }
 
+    // Same guard for update and delete: the row at that position must still hold
+    // exactly what the admin saw, or we'd touch whichever row moved there.
+    const current = sheet.rows.find((r) => r.row === body.row)
+    const unchanged = current && FIELDS.every((f) => current[f] === String(body.original?.[f] ?? '').trim())
+
+    if (body.action === 'delete') {
+      if (!unchanged) {
+        return json({ error: 'That row changed in the sheet since you loaded it. Refresh and try again.' }, 409)
+      }
+      await deleteRow(body.row!)
+      return json({ ok: true })
+    }
+
     if (body.action === 'update') {
       const rec = clean(body.record)
       if (typeof rec === 'string') return json({ error: rec }, 400)
-      const current = sheet.rows.find((r) => r.row === body.row)
-      const unchanged = current && FIELDS.every((f) => current[f] === String(body.original?.[f] ?? '').trim())
       if (!unchanged) {
         return json({ error: 'That row changed in the sheet since you loaded it. Refresh and try again.' }, 409)
       }

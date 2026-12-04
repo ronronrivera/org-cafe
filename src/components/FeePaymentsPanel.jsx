@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Plus, Pencil, RefreshCw, Search, Loader2, X } from 'lucide-react'
-import { listFeeRows, addFeeRow, updateFeeRow, sheetDateToIso, FEE_RULES } from '../lib/fees'
+import { Plus, Pencil, Trash2, RefreshCw, Search, Loader2, X } from 'lucide-react'
+import ConfirmModal from './ConfirmModal'
+import { listFeeRows, addFeeRow, updateFeeRow, deleteFeeRow, sheetDateToIso, FEE_RULES } from '../lib/fees'
 
 const EMPTY = { date: '', or_number: '', student_id: '', name: '', received_by: '' }
 const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
@@ -128,6 +129,9 @@ const FeePaymentsPanel = () => {
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   const [editing, setEditing] = useState(null) // row object, or 'new'
+  const [deleting, setDeleting] = useState(null) // row pending deletion
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [actionError, setActionError] = useState(null)
 
   const [query, setQuery] = useState('')
   const [receiver, setReceiver] = useState('')
@@ -173,7 +177,18 @@ const FeePaymentsPanel = () => {
 
   const handleSaved = (text) => {
     setEditing(null)
+    setActionError(null)
     setNotice(text)
+    load()
+  }
+
+  const confirmDelete = async () => {
+    setDeleteBusy(true)
+    const { error: err } = await deleteFeeRow(deleting)
+    setDeleteBusy(false)
+    setDeleting(null)
+    setActionError(err)
+    setNotice(err ? null : `Payment for ${deleting.student_id} deleted from the sheet.`)
     load()
   }
 
@@ -183,6 +198,7 @@ const FeePaymentsPanel = () => {
   return (
     <div className="space-y-4">
       {notice && <p className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
+      {actionError && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{actionError}</p>}
 
       <section className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
@@ -276,6 +292,12 @@ const FeePaymentsPanel = () => {
                       >
                         <Pencil className="h-4 w-4" /> Edit
                       </button>
+                      <button
+                        onClick={() => setDeleting(r)}
+                        className="ml-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-red-600 transition hover:bg-red-50"
+                      >
+                        <Trash2 className="h-4 w-4" /> Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -300,6 +322,20 @@ const FeePaymentsPanel = () => {
           onSaved={handleSaved}
         />
       )}
+
+      {/* Portaled for the same reason as FeeRowModal (transformed tab wrapper). */}
+      {deleting &&
+        createPortal(
+          <ConfirmModal
+            title="Delete this payment?"
+            message={`${deleting.student_id} · ${deleting.name} (sheet row ${deleting.row}) will be removed from the LCO fee tracker sheet. This can't be undone here.`}
+            confirmLabel="Delete payment"
+            loading={deleteBusy}
+            onConfirm={confirmDelete}
+            onClose={() => setDeleting(null)}
+          />,
+          document.body,
+        )}
     </div>
   )
 }

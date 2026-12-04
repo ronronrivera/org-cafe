@@ -15,7 +15,7 @@ const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) =
 
   if (el.type === 'video') {
     const embed = getEmbedUrl(el.content)
-    const height = Math.round((el.w * 9) / 16)
+    const height = elHeight(el) // a set `h`, else the video's proportions
     if (!el.content) {
       return (
         <div style={{ ...base, height, borderRadius: s.radius ?? 12 }} className="flex items-center justify-center bg-slate-100 text-xs text-slate-400">
@@ -37,7 +37,7 @@ const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) =
     return (
       <video
         src={el.content}
-        style={{ ...base, borderRadius: s.radius ?? 12 }}
+        style={{ ...base, height, objectFit: s.fit === 'contain' ? 'contain' : 'cover', background: '#000', borderRadius: s.radius ?? 12 }}
         onLoadedMetadata={onMeasure && ((e) => e.currentTarget.videoWidth && onMeasure(e.currentTarget.videoHeight / e.currentTarget.videoWidth))}
         muted
         loop

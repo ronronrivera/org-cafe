@@ -240,7 +240,8 @@ export const sectionBgStyle = (bg) => {
 }
 
 // Rendered height of an element, or null when it depends on the content (text).
-// Images/videos keep their aspect via `ratio` (natural height / width), measured on load.
+// Images/videos keep their aspect via `ratio` (natural height / width), measured on
+// load, unless the user set a height (`h`), which crops the media to fill the box.
 export const elHeight = (el) => {
   if (typeof el.h === 'number') return el.h
   if (el.type === 'image') return el.ratio ? Math.round(el.w * el.ratio) : el.content ? null : 160
