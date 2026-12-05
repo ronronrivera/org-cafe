@@ -8,7 +8,9 @@ const NAV_ITEMS = [
   { label: 'Organizations List', path: '/organizations' },
 ]
 
-const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
+// `authReady` is false until Supabase has restored the session; until then the
+// account buttons show a skeleton instead of flashing "Login".
+const Navbar = ({ isAuthenticated = false, authReady = true, onLogout = () => {} }) => {
   const navigate = useNavigate()
   const { pathname } = useLocation()
   const [open, setOpen] = useState(false) // mobile menu
@@ -78,7 +80,12 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
         </nav>
 
         {/* Desktop right side */}
-        {isAuthenticated ? (
+        {!authReady ? (
+          <div className="hidden items-center gap-2 lg:flex lg:justify-self-end" aria-busy="true" aria-label="Loading account">
+            <span className="h-8 w-28 animate-pulse rounded-md bg-white/15" />
+            <span className="h-8 w-28 animate-pulse rounded-md bg-white/15" />
+          </div>
+        ) : isAuthenticated ? (
           <div className="hidden items-center gap-2 lg:flex lg:justify-self-end">
             <button onClick={go('/app')} className={onDashboard ? dashActiveClass : rightBtn}>
               <LayoutDashboard className="h-4 w-4" /> Dashboard
@@ -132,7 +139,12 @@ const Navbar = ({ isAuthenticated = false, onLogout = () => {} }) => {
               {item.label}
             </button>
           ))}
-          {isAuthenticated ? (
+          {!authReady ? (
+            <div className="mt-2 space-y-2 border-t border-white/10 pt-3" aria-busy="true">
+              <span className="block h-10 animate-pulse rounded-md bg-white/15" />
+              <span className="block h-10 animate-pulse rounded-md bg-white/15" />
+            </div>
+          ) : isAuthenticated ? (
             <div className="mt-2 border-t border-white/10 pt-2">
               <p className="px-4 pb-1 text-xs font-semibold uppercase tracking-wide text-emerald-200/70">
                 Settings

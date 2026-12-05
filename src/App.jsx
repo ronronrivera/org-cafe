@@ -114,7 +114,7 @@ const App = () => {
 
   return (
     <div className="min-h-screen bg-slate-100">
-      {!hideChrome && <Navbar isAuthenticated={!!session} onLogout={handleLogout} />}
+      {!hideChrome && <Navbar isAuthenticated={!!session} authReady={authReady} onLogout={handleLogout} />}
 
       <Routes>
         <Route path="/" element={<Home />} />
