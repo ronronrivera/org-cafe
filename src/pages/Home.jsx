@@ -1,6 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { Search, Users, Megaphone, UserPlus, ReceiptText, Globe, ArrowRight } from 'lucide-react'
 import HeroBackground, { Dots } from '../components/HeroBackground'
+import lcoEmblem from '../assets/lco-emblem.png'
 
 // Content is drawn from the SRS system features (§3.1, §3.2, §3.5) and the
 // public-visitor characteristics (§2.3). Styling follows the site's emerald theme.
@@ -54,9 +55,10 @@ const Home = () => {
       <section className="relative overflow-hidden text-white">
         <HeroBackground />
 
-        <div className="relative mx-auto max-w-5xl px-6 pb-36 pt-32 text-center md:pb-44 md:pt-36">
-          <span className="inline-block rounded-full bg-white/15 px-4 py-1 text-sm font-medium text-teal-50 backdrop-blur">
-            Caraga State University
+        <div className="relative mx-auto max-w-5xl px-6 pb-36 pt-28 text-center md:pb-44 md:pt-32">
+          <img src={lcoEmblem} alt="CSU LCO logo" className="mx-auto mb-5 h-28 w-auto animate-fade-in-up drop-shadow-lg md:h-32" />
+          <span className="inline-block rounded-full bg-gold-400/90 px-4 py-1 text-sm font-semibold text-emerald-950">
+            Caraga State University · League of Campus Organizations
           </span>
           <h1 className="mx-auto mt-5 max-w-3xl animate-fade-in-up text-4xl font-bold leading-tight tracking-tight drop-shadow-sm md:text-5xl">
             Discover Every CSU Student Organization in One Place
@@ -94,9 +96,9 @@ const Home = () => {
           viewBox="0 0 300 140"
           preserveAspectRatio="none"
         >
-          <path d="M0 140C80 70 180 15 300 0V140Z" fill="#b6ebdc" />
-          <path d="M85 140C140 80 210 25 300 5V140Z" fill="#66cfb1" />
-          <path d="M140 140C180 90 230 45 300 30V140Z" fill="#039068" />
+          <path d="M0 140C80 70 180 15 300 0V140Z" fill="#ddf6cf" />
+          <path d="M85 140C140 80 210 25 300 5V140Z" fill="#92e06b" />
+          <path d="M140 140C180 90 230 45 300 30V140Z" fill="#187800" />
         </svg>
 
         <div className="relative mx-auto max-w-6xl px-6 pb-16 pt-6 md:pb-20">
@@ -145,7 +147,7 @@ const Home = () => {
       </section>
 
       {/* CTA band */}
-      <section className="relative overflow-hidden bg-gradient-to-r from-[#03765b] via-[#058a68] to-[#0aa57b] text-white">
+      <section className="relative overflow-hidden bg-gradient-to-r from-[#187800] via-[#1d9600] to-[#24b800] text-white">
         <svg
           aria-hidden
           className="pointer-events-none absolute inset-0 h-full w-full"
@@ -154,15 +156,15 @@ const Home = () => {
         >
           <defs>
             <linearGradient id="cta-bright" x1="0" x2="1" y1="0" y2="0">
-              <stop offset="0" stopColor="#14b88e" />
-              <stop offset="1" stopColor="#22c79b" />
+              <stop offset="0" stopColor="#24b800" />
+              <stop offset="1" stopColor="#5fcd33" />
             </linearGradient>
           </defs>
-          <path d="M0 0C160 0 260 70 340 170C400 250 450 310 500 320H0Z" fill="#1bb38b" />
-          <path d="M0 22C140 25 235 90 315 185C375 260 425 310 470 320H0Z" fill="#05664b" />
-          <path d="M0 165C200 230 380 290 500 320H0Z" fill="#17bc8f" />
+          <path d="M0 0C160 0 260 70 340 170C400 250 450 310 500 320H0Z" fill="#1d9600" />
+          <path d="M0 22C140 25 235 90 315 185C375 260 425 310 470 320H0Z" fill="#145f04" />
+          <path d="M0 165C200 230 380 290 500 320H0Z" fill="#24b800" />
           <path d="M780 320C950 230 1150 90 1440 0V320Z" fill="url(#cta-bright)" />
-          <path d="M1440 0C1260 40 1150 180 1100 320H1210C1250 200 1330 70 1440 0Z" fill="#05664f" />
+          <path d="M1440 0C1260 40 1150 180 1100 320H1210C1250 200 1330 70 1440 0Z" fill="#145f04" />
         </svg>
         <Dots cols={5} rows={5} className="left-4 top-10 hidden text-emerald-300/50 md:grid" />
         <Dots cols={5} rows={4} className="right-6 top-12 hidden text-emerald-100/30 md:grid" />
@@ -183,8 +185,11 @@ const Home = () => {
       </section>
 
       {/* Footer */}
-      <footer className="bg-[#012b2c] py-6 text-center text-sm text-teal-100/50">
-        © 2026 LCO &amp; Organization — Caraga State University
+      <footer className="border-t-2 border-gold-400 bg-[#072c00] py-6 text-center text-sm text-teal-100/60">
+        <img src={lcoEmblem} alt="" className="mx-auto mb-2 h-10 w-auto opacity-90" />
+        © 2026 LCO &amp; Organization — Caraga State University League of Campus Organizations
+        <br />
+        <a href="mailto:lco@carsu.edu.ph" className="text-gold-300 hover:underline">lco@carsu.edu.ph</a>
       </footer>
     </div>
   )

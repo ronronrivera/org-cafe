@@ -825,7 +825,7 @@ const PageBuilder = () => {
                     <div className="flex min-w-0 flex-1 items-center gap-2 rounded-t-lg border border-b-0 border-slate-200 bg-slate-50 px-2.5 py-1.5">
                       {config.favicon || org.logo
                         ? <img src={config.favicon || org.logo} alt="" className="h-4 w-4 shrink-0 rounded-sm object-cover" />
-                        : <img src="/favicon.svg?v=2" alt="" className="h-4 w-4 shrink-0" />}
+                        : <img src="/favicon.png?v=3" alt="" className="h-4 w-4 shrink-0" />}
                       <span className="truncate text-[11px] text-slate-600">{org.org_name}</span>
                     </div>
                   </div>

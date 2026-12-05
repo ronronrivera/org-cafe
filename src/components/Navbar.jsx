@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
-import { Landmark, User, UserCog, LogOut, Settings, LayoutDashboard, ChevronDown, Menu, X } from 'lucide-react'
+import lcoEmblem from '../assets/lco-emblem.png'
+import { User, UserCog, LogOut, Settings, LayoutDashboard, ChevronDown, Menu, X } from 'lucide-react'
 
 const NAV_ITEMS = [
   { label: 'Home', path: '/' },
@@ -40,14 +41,14 @@ const Navbar = ({ isAuthenticated = false, authReady = true, onLogout = () => {}
   const navLink = (item, extra = '') =>
     'whitespace-nowrap rounded-md px-3 py-2 text-sm font-medium transition ' +
     (item.path && pathname === item.path
-      ? 'bg-white text-emerald-900'
+      ? 'bg-gold-400 text-emerald-950'
       : 'text-emerald-50 hover:bg-white/10') +
     (extra ? ' ' + extra : '')
 
   const rightBtn =
     'flex items-center gap-1.5 rounded-md border border-white/30 px-3 py-1.5 text-sm font-medium transition hover:bg-white/10'
   const dashActiveClass =
-    'flex items-center gap-1.5 rounded-md bg-white px-3 py-1.5 text-sm font-medium text-emerald-900 transition'
+    'flex items-center gap-1.5 rounded-md bg-gold-400 px-3 py-1.5 text-sm font-medium text-emerald-950 transition'
   const onDashboard = pathname === '/admin' || pathname === '/dashboard'
   // On pages with the hero backdrop the header floats over it instead of sitting above it.
   const overlay = pathname === '/' || pathname === '/login'
@@ -57,14 +58,12 @@ const Navbar = ({ isAuthenticated = false, authReady = true, onLogout = () => {}
       className={
         overlay
           ? 'absolute inset-x-0 top-0 z-30 bg-emerald-950/25 text-white backdrop-blur-sm'
-          : 'bg-emerald-900 text-white shadow-md'
+          : 'border-b-2 border-gold-400 bg-emerald-900 text-white shadow-md'
       }
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:px-6">
         <button onClick={go('/')} className="flex min-w-0 items-center gap-2.5 lg:justify-self-start">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500 shadow-sm">
-            <Landmark className="h-5 w-5" />
-          </span>
+          <img src={lcoEmblem} alt="CSU LCO logo" className="h-12 w-auto shrink-0 drop-shadow" />
           <span className="truncate text-base font-semibold sm:text-lg">
             LCO &amp; Organization Website
           </span>

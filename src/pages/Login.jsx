@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Landmark, User, Eye, EyeOff } from 'lucide-react'
+import { User, Eye, EyeOff } from 'lucide-react'
+import lcoLogo from '../assets/lco-logo.png'
 import { signInAsAdmin, signInAsOrgRep } from '../lib/auth'
 import HeroBackground from '../components/HeroBackground'
 
@@ -48,9 +49,7 @@ const Login = () => {
       <div className="relative w-full max-w-md animate-fade-in-up rounded-2xl bg-white p-8 shadow-2xl shadow-emerald-950/40">
         {/* Card header */}
         <div className="flex flex-col items-center text-center">
-          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 text-emerald-800">
-            <Landmark className="h-7 w-7" />
-          </span>
+          <img src={lcoLogo} alt="CSU League of Campus Organizations" className="h-32 w-auto" />
           <h1 className="mt-4 text-2xl font-bold text-slate-800">Welcome Back</h1>
           <p className="mt-1 text-sm text-slate-500">Sign in to manage your organization</p>
         </div>
@@ -137,7 +136,7 @@ const Login = () => {
         </form>
 
         <p className="mt-6 text-center text-xs text-slate-400">
-          © 2026 Organization Website — Local Council Organization Management System
+          © 2026 LCO &amp; Organization — Caraga State University League of Campus Organizations
         </p>
       </div>
     </div>

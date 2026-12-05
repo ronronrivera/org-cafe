@@ -1,5 +1,44 @@
 @import "tailwindcss";
 
+/* ---- CSU LCO branding palette ----
+   Green #24B800 (institutional identity), Gold #E2C473 (excellence, guiding
+   light), White #FFFFFF. The app was built with Tailwind's emerald/teal
+   classes, so those scales are remapped to shades of the brand green here
+   (500 = #24B800; 700+ keep white text readable). `gold-*` is the accent. */
+@theme {
+  --color-emerald-50: #f0fbea;
+  --color-emerald-100: #ddf6cf;
+  --color-emerald-200: #bdeda3;
+  --color-emerald-300: #92e06b;
+  --color-emerald-400: #5fcd33;
+  --color-emerald-500: #24b800;
+  --color-emerald-600: #1d9600;
+  --color-emerald-700: #187800;
+  --color-emerald-800: #145f04;
+  --color-emerald-900: #124e07;
+  --color-emerald-950: #072c00;
+
+  --color-teal-50: #f0fbea;
+  --color-teal-100: #ddf6cf;
+  --color-teal-200: #bdeda3;
+  --color-teal-300: #92e06b;
+  --color-teal-400: #5fcd33;
+  --color-teal-500: #24b800;
+  --color-teal-600: #1d9600;
+  --color-teal-700: #187800;
+  --color-teal-800: #145f04;
+  --color-teal-900: #124e07;
+  --color-teal-950: #072c00;
+
+  --color-gold-100: #f8f0d9;
+  --color-gold-200: #f0e2b5;
+  --color-gold-300: #e9d394;
+  --color-gold-400: #e2c473;
+  --color-gold-500: #c9a64a;
+  --color-gold-600: #a8852c;
+  --color-gold-700: #7d6220;
+}
+
 @keyframes fade-in-up {
   from {
     opacity: 0;

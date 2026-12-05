@@ -5,7 +5,7 @@ export const setDocumentTitle = (page) => {
   document.title = page ? `${page} · ${SITE_NAME}` : SITE_NAME
 }
 
-export const DEFAULT_FAVICON = '/favicon.svg?v=2'
+export const DEFAULT_FAVICON = '/favicon.png?v=3'
 
 /** Point the tab icon at `href` (or back to the site icon when empty). */
 export const setFavicon = (href) => {
