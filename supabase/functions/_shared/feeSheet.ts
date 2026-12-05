@@ -224,9 +224,40 @@ export async function ensureMonthTab(tracker: Tracker, title: string): Promise<T
   }
   // Keep the template's header and formatting; remove the copied payments.
   await sheets(`/values/${encodeURIComponent(`${a1(title)}A${tmpl.headerRow + 1}:Z`)}:clear`, { method: 'POST', body: '{}' })
+  await sortMonthTabs(tmpl.sheetId)
   const tab: Tab = { sheetId, title, rows: [], columns: tmpl.columns, headerRow: tmpl.headerRow }
   tracker.tabs.push(tab)
   return tab
+}
+
+// "March 2027" → 202703 for ordering (null for non-month tab names).
+const monthKey = (title: string) => {
+  const m = title.match(MONTH_TAB)
+  if (!m) return null
+  return Number(title.slice(-4)) * 100 + MONTHS.findIndex((x) => x.toLowerCase() === m[1].toLowerCase()) + 1
+}
+
+/**
+ * Put the tabs in calendar order: a non-month template tab first, then every
+ * "Month YYYY" tab oldest → newest, then any other tabs in their current order.
+ * Runs after a new month tab is created, so a late January entry made after
+ * February exists still lands before February.
+ */
+async function sortMonthTabs(templateId: number) {
+  const tabs = await listTabs() // in current sheet order
+  const tmpl = tabs.find((t) => t.sheetId === templateId)
+  const months = tabs.filter((t) => monthKey(t.title) !== null).sort((a, b) => monthKey(a.title)! - monthKey(b.title)!)
+  const lead = tmpl && monthKey(tmpl.title) === null ? [tmpl] : [] // a month-named template sorts with the months
+  const rest = tabs.filter((t) => !lead.includes(t) && !months.includes(t))
+  const order = [...lead, ...months, ...rest]
+  if (order.every((t, i) => t.sheetId === tabs[i].sheetId)) return
+  // Applied in sequence, setting each tab's index in turn yields exactly `order`.
+  await sheets(':batchUpdate', {
+    method: 'POST',
+    body: JSON.stringify({
+      requests: order.map((t, i) => ({ updateSheetProperties: { properties: { sheetId: t.sheetId, index: i }, fields: 'index' } })),
+    }),
+  })
 }
 
 /** Build a full sheet row (A..last mapped column) from field values. */
