@@ -152,11 +152,19 @@ async function listTabs(): Promise<TabInfo[]> {
   return list.map((t: { properties: TabInfo }) => ({ sheetId: t.properties.sheetId, title: t.properties.title }))
 }
 
+// The template/original tab. A configured name that no longer exists (e.g. the
+// tab was renamed from "Collections" to "January 2026") falls back to the first
+// tab instead of breaking every request; new month tabs are added at the end,
+// so the first tab stays the original one.
 function templateOf(tabs: TabInfo[]): TabInfo {
-  const name = Deno.env.get('FEE_SHEET_TEMPLATE_TAB') || Deno.env.get('FEE_SHEET_TAB')
-  const t = name ? tabs.find((x) => x.title === name) : tabs[0]
-  if (!t) throw new Error(`Fee sheet tab "${name}" not found.`)
-  return t
+  if (!tabs.length) throw new Error('The fee sheet has no tabs.')
+  const names = [Deno.env.get('FEE_SHEET_TEMPLATE_TAB'), Deno.env.get('FEE_SHEET_TAB')].filter(Boolean)
+  for (const name of names) {
+    const t = tabs.find((x) => x.title === name)
+    if (t) return t
+    console.warn(`Fee sheet tab "${name}" not found; using the first tab ("${tabs[0].title}").`)
+  }
+  return tabs[0]
 }
 
 /** Parse one tab's values. The header row is found by scanning for "ID Number". */
@@ -230,12 +238,52 @@ function toRowValues(tab: Tab, rec: Record<Field, string>) {
 }
 
 /** Append a payment row after the last row of a tab's table. */
-export async function appendRow(tab: Tab, rec: Record<Field, string>) {
-  const range = `${a1(tab.title)}A${tab.headerRow}:${col(Math.max(...Object.values(tab.columns)))}`
-  await sheets(
+//
+// Sheets gives an inserted row the formatting of the row above it. In a fresh
+// month tab that's the header (bold, grey, and a number format that shows the
+// date as a serial like 46361), so the new row then gets the formatting of a
+// real payment row copied from the template tab.
+export async function appendRow(tab: Tab, rec: Record<Field, string>, template: Tab) {
+  const lastCol = Math.max(...Object.values(tab.columns))
+  const range = `${a1(tab.title)}A${tab.headerRow}:${col(lastCol)}`
+  const res = await sheets(
     `/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
     { method: 'POST', body: JSON.stringify({ values: [toRowValues(tab, rec)] }) },
   )
+  const row = Number(String(res.updates?.updatedRange ?? '').match(/(\d+)(?::[A-Z]+\d+)?$/)?.[1])
+  if (row) await formatPaymentRow(tab, row, lastCol + 1, template)
+}
+
+/** Give `row` of `tab` the look of a payment row (not the header's). */
+async function formatPaymentRow(tab: Tab, row: number, width: number, template: Tab) {
+  const dest = { sheetId: tab.sheetId, startRowIndex: row - 1, endRowIndex: row, startColumnIndex: 0, endColumnIndex: width }
+  const ref = template.rows[0]?.row // first payment row of the template tab
+  const requests = ref
+    ? [{
+        copyPaste: {
+          source: { sheetId: template.sheetId, startRowIndex: ref - 1, endRowIndex: ref, startColumnIndex: 0, endColumnIndex: width },
+          destination: dest,
+          pasteType: 'PASTE_FORMAT',
+        },
+      }]
+    : [
+        // Template has no payment rows to copy from: plain row, readable date.
+        {
+          repeatCell: {
+            range: dest,
+            cell: { userEnteredFormat: { textFormat: { bold: false }, backgroundColor: { red: 1, green: 1, blue: 1 } } },
+            fields: 'userEnteredFormat.textFormat.bold,userEnteredFormat.backgroundColor',
+          },
+        },
+        {
+          repeatCell: {
+            range: { ...dest, startColumnIndex: tab.columns.date, endColumnIndex: tab.columns.date + 1 },
+            cell: { userEnteredFormat: { numberFormat: { type: 'DATE', pattern: 'd mmmm yyyy' } } },
+            fields: 'userEnteredFormat.numberFormat',
+          },
+        },
+      ]
+  await sheets(':batchUpdate', { method: 'POST', body: JSON.stringify({ requests }) })
 }
 
 /** Delete one whole row of a tab (the rows below move up). */
@@ -245,17 +293,5 @@ export async function deleteRow(tab: Tab, row: number) {
     body: JSON.stringify({
       requests: [{ deleteDimension: { range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }],
     }),
-  })
-}
-
-/** Overwrite only the mapped columns of one row of a tab. */
-export async function updateRow(tab: Tab, row: number, rec: Record<Field, string>) {
-  const data = FIELDS.map((f) => ({
-    range: `${a1(tab.title)}${col(tab.columns[f])}${row}`,
-    values: [[rec[f]]],
-  }))
-  await sheets('/values:batchUpdate', {
-    method: 'POST',
-    body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }),
   })
 }

@@ -1,20 +1,16 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Plus, Pencil, Trash2, RefreshCw, Search, Loader2, X } from 'lucide-react'
+import { Plus, Trash2, RefreshCw, Search, Loader2, X } from 'lucide-react'
 import ConfirmModal from './ConfirmModal'
-import { listFeeRows, addFeeRow, updateFeeRow, deleteFeeRow, sheetDateToIso, monthOf, FEE_RULES } from '../lib/fees'
+import { listFeeRows, addFeeRow, deleteFeeRow, monthOf, FEE_RULES } from '../lib/fees'
 
 const EMPTY = { date: '', or_number: '', student_id: '', name: '', received_by: '' }
 const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
 
-// Add / edit one tracker row. Edits carry the original row so the server can
-// refuse the write if the sheet changed underneath us.
-const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
-  const [form, setForm] = useState(
-    original
-      ? { ...original, date: sheetDateToIso(original.date) || original.date }
-      : { ...EMPTY, date: today() },
-  )
+// Record one payment. Recorded payments can't be edited (LCO request: the
+// tracker must not be changed after the fact); a wrong row can only be deleted.
+const FeeRowModal = ({ receivers, onClose, onSaved }) => {
+  const [form, setForm] = useState({ ...EMPTY, date: today() })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [touched, setTouched] = useState({})
@@ -31,11 +27,10 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
     if (invalid) return setTouched({ date: true, or_number: true, student_id: true, name: true, received_by: true })
     setSaving(true)
     setError(null)
-    const { data, error } = original ? await updateFeeRow(original, form) : await addFeeRow(form)
+    const { data, error } = await addFeeRow(form)
     setSaving(false)
     if (error) setError(error)
-    else if (data?.tab) onSaved(original ? `Row moved to the “${data.tab}” tab.` : `Payment added to the “${data.tab}” tab.`)
-    else onSaved('Row updated in the sheet.')
+    else onSaved(data?.tab ? `Payment added to the “${data.tab}” tab.` : 'Payment added to the sheet.')
   }
 
   const field =
@@ -54,9 +49,9 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
       >
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div>
-            <h2 className="text-lg font-semibold text-slate-800">{original ? 'Edit payment' : 'Record payment'}</h2>
+            <h2 className="text-lg font-semibold text-slate-800">Record payment</h2>
             <p className="text-xs text-slate-400">
-              {original ? `${original.tab} · row ${original.row}` : 'Added to the tab for its month of collection'}
+              Added to the tab for its month of collection
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100">
@@ -129,7 +124,7 @@ const FeePaymentsPanel = () => {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
-  const [editing, setEditing] = useState(null) // row object, or 'new'
+  const [editing, setEditing] = useState(false) // Record payment modal open
   const [deleting, setDeleting] = useState(null) // row pending deletion
   const [deleteBusy, setDeleteBusy] = useState(false)
   const [actionError, setActionError] = useState(null)
@@ -181,7 +176,7 @@ const FeePaymentsPanel = () => {
   }, [rows, query, receiver, series, date, month])
 
   const handleSaved = (text) => {
-    setEditing(null)
+    setEditing(false)
     setActionError(null)
     setNotice(text)
     load()
@@ -222,7 +217,7 @@ const FeePaymentsPanel = () => {
               <RefreshCw className={'h-4 w-4 ' + (loading ? 'animate-spin' : '')} /> Refresh
             </button>
             <button
-              onClick={() => setEditing('new')}
+              onClick={() => setEditing(true)}
               className="flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-900"
             >
               <Plus className="h-4 w-4" /> Record Payment
@@ -298,14 +293,8 @@ const FeePaymentsPanel = () => {
                     <td className="px-6 py-3 text-slate-500">{r.received_by}</td>
                     <td className="px-6 py-3 text-right">
                       <button
-                        onClick={() => setEditing(r)}
-                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-slate-600 transition hover:bg-slate-100"
-                      >
-                        <Pencil className="h-4 w-4" /> Edit
-                      </button>
-                      <button
                         onClick={() => setDeleting(r)}
-                        className="ml-1 inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-red-600 transition hover:bg-red-50"
+                        className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-sm font-medium text-red-600 transition hover:bg-red-50"
                       >
                         <Trash2 className="h-4 w-4" /> Delete
                       </button>
@@ -327,9 +316,8 @@ const FeePaymentsPanel = () => {
 
       {editing && (
         <FeeRowModal
-          original={editing === 'new' ? null : editing}
           receivers={receivers}
-          onClose={() => setEditing(null)}
+          onClose={() => setEditing(false)}
           onSaved={handleSaved}
         />
       )}

@@ -4,24 +4,24 @@
 // "Student Payments" tab (SRS §3.5 admin table view). Actions:
 //   { action: 'list' }                        → all rows
 //   { action: 'add', record }                 → append a payment row
-//   { action: 'update', tab, row, original, record } → edit one row (moves it
-//                                               to another month tab if the
-//                                               collection month changed)
 //   { action: 'delete', tab, row, original }  → delete one row
 //
 // Payments live in one tab per month ("January 2027"), picked by the date of
 // collection; see _shared/feeSheet.ts.
 //
-// Rows have no stable id in the sheet (people sort and insert rows), so an
-// update carries the row's values as the admin last saw them; if that row no
-// longer matches, the write is refused (409) instead of overwriting whatever
+// There is deliberately no 'update' action: the LCO asked that recorded
+// payments can't be changed from the system (a wrong row can be deleted).
+//
+// Rows have no stable id in the sheet (people sort and insert rows), so a
+// delete carries the row's values as the admin last saw them; if that row no
+// longer matches, the delete is refused (409) instead of removing whatever
 // row now sits at that position.
 //
 // Local:  supabase functions serve fee-sheet
 // Deploy: supabase functions deploy fee-sheet
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
-import { cors, json, readSheet, ensureMonthTab, monthTabFor, appendRow, updateRow, deleteRow, normId, MONTHS, FIELDS, type Field } from '../_shared/feeSheet.ts'
+import { cors, json, readSheet, ensureMonthTab, monthTabFor, appendRow, deleteRow, normId, MONTHS, FIELDS, type Field } from '../_shared/feeSheet.ts'
 
 const ID_PATTERN = /^\d{2,4}-\d{4,6}$/
 // Keep in sync with FEE_RULES in src/lib/fees.js.
@@ -94,11 +94,11 @@ Deno.serve(async (req) => {
       if (dup) return json({ error: `${rec.student_id} is already recorded (${where(dup)}).` }, 409)
       const month = monthTabFor(rec.date)
       if (!month) return json({ error: 'Date of collection is not a valid date.' }, 400)
-      await appendRow(await ensureMonthTab(tracker, month), rec)
+      await appendRow(await ensureMonthTab(tracker, month), rec, tracker.template)
       return json({ ok: true, tab: month })
     }
 
-    // Same guard for update and delete: the row at that position must still hold
+    // Guard for delete: the row at that position must still hold
     // exactly what the admin saw, or we'd touch whichever row moved there.
     const tab = tracker.tabs.find((t) => t.title === body.tab)
     const current = tab?.rows.find((r) => r.row === body.row)
@@ -108,25 +108,6 @@ Deno.serve(async (req) => {
     if (body.action === 'delete') {
       if (!tab || !unchanged) return stale()
       await deleteRow(tab, body.row!)
-      return json({ ok: true })
-    }
-
-    if (body.action === 'update') {
-      const rec = clean(body.record)
-      if (typeof rec === 'string') return json({ error: rec }, 400)
-      if (!tab || !unchanged) return stale()
-      const dup = tracker.rows.find((r) => !(r.tab === tab.title && r.row === body.row) && normId(r.student_id) === rec.student_id)
-      if (dup) return json({ error: `${rec.student_id} is already recorded (${where(dup)}).` }, 409)
-      // Collection month changed → move the payment to that month's tab.
-      // (Same month: edit in place, even for rows in the original tab.)
-      const newMonth = monthTabFor(rec.date)
-      const oldMonth = monthTabFor(current!.date) // null if the sheet holds another date format
-      if (newMonth && oldMonth && newMonth !== oldMonth) {
-        await appendRow(await ensureMonthTab(tracker, newMonth), rec)
-        await deleteRow(tab, body.row!)
-        return json({ ok: true, tab: newMonth })
-      }
-      await updateRow(tab, body.row!, rec)
       return json({ ok: true })
     }
 

@@ -1,6 +1,6 @@
 import { supabase } from './supabaseClient'
 
-// Field checks for the Record/Edit payment form. The fee-sheet Edge Function
+// Field checks for the Record payment form. The fee-sheet Edge Function
 // enforces the same rules server-side — keep the two in sync.
 const PERSON = /^\p{L}[\p{L} .,'-]{1,79}$/u
 export const FEE_RULES = {
@@ -18,7 +18,7 @@ export const FEE_RULES = {
 // The LCO fee tracker is a Google Sheet read/written live through two Edge
 // Functions (see supabase/functions/_shared/feeSheet.ts):
 //   fee-lookup — public; returns only Paid / Not Paid for one student ID
-//   fee-sheet  — admin only; list / add / update rows
+//   fee-sheet  — admin only; list / add / delete rows (no edits, by LCO request)
 
 /** Pull the readable message out of an Edge Function error response. */
 async function errorMessage(error) {
@@ -57,9 +57,6 @@ export async function listFeeRows() {
 /** Admin: append a payment row. `record` = { date, or_number, student_id, name, received_by }. */
 export const addFeeRow = (record) => invoke('fee-sheet', { action: 'add', record })
 
-/** Admin: edit one row; `original` is the row as loaded, used to detect sheet changes. */
-export const updateFeeRow = (original, record) =>
-  invoke('fee-sheet', { action: 'update', tab: original.tab, row: original.row, original, record })
 
 /** Admin: delete one row; refused if the row no longer matches `original`. */
 export const deleteFeeRow = (original) => invoke('fee-sheet', { action: 'delete', tab: original.tab, row: original.row, original })
