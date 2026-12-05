@@ -15,7 +15,7 @@ const EMPTY = {
 }
 
 // Wizard steps. The last one is a live preview of the public card.
-const STEPS = ['Name', 'Description', 'Category', 'Representative', 'Preview & media']
+const STEPS = ['Name', 'Description', 'Council', 'Representative', 'Preview & media']
 
 const isValidEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)
 
@@ -257,13 +257,13 @@ const AddOrgModal = ({ categories = [], onClose, onCreated }) => {
 
             {step === 2 && (
               <label className="block">
-                <span className="text-sm font-medium text-slate-700">Choose a category</span>
+                <span className="text-sm font-medium text-slate-700">Choose a council</span>
                 <select
                   className={field + ' mt-2'}
                   value={form.category_id}
                   onChange={(e) => setForm({ ...form, category_id: e.target.value })}
                 >
-                  <option value="">{categories.length ? 'No category' : 'No categories yet'}</option>
+                  <option value="">{categories.length ? 'No council' : 'No councils yet'}</option>
                   {categories.map((c) => (
                     <option key={c.category_id} value={c.category_id}>
                       {c.category_name}

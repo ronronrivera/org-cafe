@@ -2,18 +2,20 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, Trash2, RefreshCw, Search, Loader2, X } from 'lucide-react'
 import ConfirmModal from './ConfirmModal'
-import { listFeeRows, addFeeRow, deleteFeeRow, monthOf, FEE_RULES } from '../lib/fees'
+import { listFeeRows, addFeeRow, deleteFeeRow, monthOf, FEE_RULES, FEE_OFFICERS } from '../lib/fees'
 
+const OTHER = '__other__' // "Received by" dropdown value for typing a name
 const EMPTY = { date: '', or_number: '', student_id: '', name: '', received_by: '' }
 const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
 
 // Record one payment. Recorded payments can't be edited (LCO request: the
 // tracker must not be changed after the fact); a wrong row can only be deleted.
-const FeeRowModal = ({ receivers, onClose, onSaved }) => {
+const FeeRowModal = ({ onClose, onSaved }) => {
   const [form, setForm] = useState({ ...EMPTY, date: today() })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState(null)
   const [touched, setTouched] = useState({})
+  const [otherReceiver, setOtherReceiver] = useState(false) // typing a name not in FEE_OFFICERS
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }))
   const errors = Object.fromEntries(Object.entries(FEE_RULES).map(([k, rule]) => [k, rule(form[k] ?? '')]))
   const invalid = Object.values(errors).some(Boolean)
@@ -77,13 +79,36 @@ const FeeRowModal = ({ receivers, onClose, onSaved }) => {
           </div>
           <div>
             <label className={label}>Received by</label>
-            <input required list="fee-receivers" value={form.received_by} onChange={set('received_by')} onBlur={blur('received_by')} maxLength={80} className={field + ring('received_by')} />
-            {err('received_by')}
-            <datalist id="fee-receivers">
-              {receivers.map((r) => (
-                <option key={r} value={r} />
+            <select
+              required
+              value={otherReceiver ? OTHER : FEE_OFFICERS.includes(form.received_by) ? form.received_by : ''}
+              onChange={(e) => {
+                const v = e.target.value
+                setOtherReceiver(v === OTHER)
+                setForm((f) => ({ ...f, received_by: v === OTHER ? '' : v }))
+              }}
+              onBlur={blur('received_by')}
+              className={field + ' bg-white' + (otherReceiver ? '' : ring('received_by'))}
+            >
+              <option value="" disabled>Select an officer…</option>
+              {FEE_OFFICERS.map((o) => (
+                <option key={o} value={o}>{o}</option>
               ))}
-            </datalist>
+              <option value={OTHER}>Other (type a name)…</option>
+            </select>
+            {otherReceiver && (
+              <input
+                autoFocus
+                required
+                value={form.received_by}
+                onChange={set('received_by')}
+                onBlur={blur('received_by')}
+                placeholder="Officer's full name"
+                maxLength={80}
+                className={field + ' mt-2' + ring('received_by')}
+              />
+            )}
+            {err('received_by')}
           </div>
           <div className="sm:col-span-2">
             <label className={label}>Student's Name</label>
@@ -316,7 +341,6 @@ const FeePaymentsPanel = () => {
 
       {editing && (
         <FeeRowModal
-          receivers={receivers}
           onClose={() => setEditing(false)}
           onSaved={handleSaved}
         />

@@ -1,13 +1,18 @@
 import { supabase } from './supabaseClient'
 
+// LCO officers who collect fees, shown in the "Received by" dropdown (max 5).
+// EXAMPLE NAMES — replace with the real officers. Anyone else can still be
+// typed in via "Other".
+export const FEE_OFFICERS = ['Maria Santos', 'Juan Dela Cruz', 'Ana Reyes', 'Jose Garcia', 'Liza Mendoza'].slice(0, 5)
+
 // Field checks for the Record payment form. The fee-sheet Edge Function
 // enforces the same rules server-side — keep the two in sync.
 const PERSON = /^\p{L}[\p{L} .,'-]{1,79}$/u
 export const FEE_RULES = {
   student_id: (v) => (/^\d{2,4}-\d{4,6}$/.test(v.trim()) ? null : 'Use the format 000-00000.'),
   or_number: (v) => (!v.trim() || /^\d{1,8}(-\d{1,8})?$/.test(v.trim()) ? null : 'Digits with one dash, e.g. 2526-0001.'),
-  name: (v) => (PERSON.test(v.trim()) ? null : "Letters, spaces, and . , ' - only."),
-  received_by: (v) => (PERSON.test(v.trim()) ? null : "Letters, spaces, and . , ' - only."),
+  name: (v) => (!v.trim() ? "Enter the student's name." : PERSON.test(v.trim()) ? null : "Letters, spaces, and . , ' - only."),
+  received_by: (v) => (!v.trim() ? 'Select an officer, or choose Other and type a name.' : PERSON.test(v.trim()) ? null : "Letters, spaces, and . , ' - only."),
   date: (v) => {
     if (!v) return 'Required.'
     const y = Number(v.slice(0, 4))
