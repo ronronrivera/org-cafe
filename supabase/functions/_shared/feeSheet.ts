@@ -9,6 +9,8 @@
 //   GOOGLE_SERVICE_ACCOUNT_JSON  the full service-account key JSON
 //   FEE_SHEET_ID                 spreadsheet id (the long part of its URL)
 //   FEE_SHEET_TAB                optional tab name; defaults to the first tab
+//   FEE_SHEET_TEMPLATE_TAB       optional tab copied for each new month; defaults
+//                                to FEE_SHEET_TAB (see "Sheets API helpers")
 //
 // Switching from a test sheet to the real LCO sheet = change FEE_SHEET_ID (and
 // FEE_SHEET_TAB if needed) and share the real sheet with the same service
@@ -34,7 +36,7 @@ const HEADERS = {
 export type Field = keyof typeof HEADERS
 export const FIELDS = Object.keys(HEADERS) as Field[]
 
-export type FeeRow = { row: number } & Record<Field, string>
+export type FeeRow = { row: number; tab: string } & Record<Field, string>
 
 const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z]/g, '')
 export const normId = (s: unknown) => String(s ?? '').replace(/\s+/g, '')
@@ -96,11 +98,25 @@ async function getAccessToken(): Promise<string> {
 
 // ---------------------------------------------------------------------------
 // Sheets API helpers
+//
+// One tab per month, named like "January 2027" and chosen by the payment's
+// DATE OF COLLECTION (a January payment entered in February still goes to
+// January). A missing month tab is created by duplicating the template tab
+// (FEE_SHEET_TEMPLATE_TAB, else FEE_SHEET_TAB, else the first tab) and clearing
+// its data rows, so every month keeps the LCO's formatting. The template /
+// original tab is still read, so data recorded before monthly tabs stays visible.
 // ---------------------------------------------------------------------------
-const tab = () => {
-  const t = Deno.env.get('FEE_SHEET_TAB')
-  return t ? `'${t.replace(/'/g, "''")}'!` : ''
+export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+const MONTH_TAB = new RegExp(`^(${MONTHS.join('|')}) \\d{4}$`, 'i')
+
+/** "19 January 2026" (the stored date style) → "January 2026", or null. */
+export function monthTabFor(date: string): string | null {
+  const m = date.trim().match(/^\d{1,2}\s+([A-Za-z]+)\s+(\d{4})$/)
+  const month = m && MONTHS.find((x) => x.toLowerCase() === m[1].toLowerCase())
+  return month ? `${month} ${m![2]}` : null
 }
+
+const a1 = (title: string) => `'${title.replace(/'/g, "''")}'!`
 
 async function sheets(path: string, init: RequestInit = {}) {
   const id = Deno.env.get('FEE_SHEET_ID')
@@ -117,76 +133,125 @@ async function sheets(path: string, init: RequestInit = {}) {
 // Column letter for a 0-based index (0 → A, 26 → AA).
 const col = (i: number): string => (i < 26 ? '' : col(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26))
 
-export type Sheet = {
+type TabInfo = { sheetId: number; title: string }
+
+export type Tab = TabInfo & {
   rows: FeeRow[]
   columns: Record<Field, number> // 0-based column index of each field
   headerRow: number // 1-based sheet row of the header
 }
 
-/** Read the whole tracker. The header row is found by scanning for "ID Number". */
-export async function readSheet(): Promise<Sheet> {
-  const { values = [] } = await sheets(
-    `/values/${encodeURIComponent(`${tab()}A1:Z`)}?valueRenderOption=FORMATTED_VALUE`,
-  )
+export type Tracker = {
+  tabs: Tab[] // every tab holding payments (template/original + month tabs)
+  rows: FeeRow[] // all payments across those tabs, each tagged with its tab
+  template: Tab
+}
 
-  const headerIdx = (values as string[][]).findIndex((r) =>
-    r.some((c) => (HEADERS.student_id as readonly string[]).includes(norm(c))),
-  )
-  if (headerIdx === -1) throw new Error('Could not find the "ID Number" header in the fee sheet.')
+async function listTabs(): Promise<TabInfo[]> {
+  const { sheets: list = [] } = await sheets('?fields=sheets.properties(sheetId,title)')
+  return list.map((t: { properties: TabInfo }) => ({ sheetId: t.properties.sheetId, title: t.properties.title }))
+}
 
-  const header = (values[headerIdx] as string[]).map(norm)
+function templateOf(tabs: TabInfo[]): TabInfo {
+  const name = Deno.env.get('FEE_SHEET_TEMPLATE_TAB') || Deno.env.get('FEE_SHEET_TAB')
+  const t = name ? tabs.find((x) => x.title === name) : tabs[0]
+  if (!t) throw new Error(`Fee sheet tab "${name}" not found.`)
+  return t
+}
+
+/** Parse one tab's values. The header row is found by scanning for "ID Number". */
+function parseTab(info: TabInfo, values: string[][]): Tab | null {
+  const headerIdx = values.findIndex((r) => r.some((c) => (HEADERS.student_id as readonly string[]).includes(norm(c))))
+  if (headerIdx === -1) return null
+  const header = values[headerIdx].map(norm)
   const columns = {} as Record<Field, number>
   for (const f of FIELDS) {
     const i = header.findIndex((h) => (HEADERS[f] as readonly string[]).includes(h))
-    if (i === -1) throw new Error(`Fee sheet is missing the column for "${f}".`)
+    if (i === -1) throw new Error(`Fee sheet tab "${info.title}" is missing the column for "${f}".`)
     columns[f] = i
   }
-
   const rows: FeeRow[] = []
-  ;(values as string[][]).slice(headerIdx + 1).forEach((r, i) => {
-    const rec = { row: headerIdx + 2 + i } as FeeRow
+  values.slice(headerIdx + 1).forEach((r, i) => {
+    const rec = { row: headerIdx + 2 + i, tab: info.title } as FeeRow
     for (const f of FIELDS) rec[f] = String(r[columns[f]] ?? '').trim()
     if (rec.student_id || rec.name) rows.push(rec) // skip blank/spacer rows
   })
-  return { rows, columns, headerRow: headerIdx + 1 }
+  return { ...info, rows, columns, headerRow: headerIdx + 1 }
+}
+
+/** Read every payment tab: the template/original tab plus all "Month YYYY" tabs. */
+export async function readSheet(): Promise<Tracker> {
+  const all = await listTabs()
+  const tmpl = templateOf(all)
+  const targets = [tmpl, ...all.filter((t) => t !== tmpl && MONTH_TAB.test(t.title))]
+  const qs = targets.map((t) => `ranges=${encodeURIComponent(`${a1(t.title)}A1:Z`)}`).join('&')
+  const { valueRanges = [] } = await sheets(`/values:batchGet?${qs}&valueRenderOption=FORMATTED_VALUE`)
+
+  const tabs: Tab[] = []
+  targets.forEach((t, i) => {
+    const parsed = parseTab(t, (valueRanges[i]?.values ?? []) as string[][])
+    if (parsed) tabs.push(parsed)
+    else if (t === tmpl) throw new Error('Could not find the "ID Number" header in the fee sheet.')
+  })
+  return { tabs, rows: tabs.flatMap((t) => t.rows), template: tabs.find((t) => t.sheetId === tmpl.sheetId)! }
+}
+
+/** The tab for a month, creating it from the template (data rows cleared) if missing. */
+export async function ensureMonthTab(tracker: Tracker, title: string): Promise<Tab> {
+  const found = tracker.tabs.find((t) => t.title.toLowerCase() === title.toLowerCase())
+  if (found) return found
+  const tmpl = tracker.template
+  let sheetId: number
+  try {
+    const res = await sheets(':batchUpdate', {
+      method: 'POST',
+      body: JSON.stringify({ requests: [{ duplicateSheet: { sourceSheetId: tmpl.sheetId, newSheetName: title, insertSheetIndex: 9999 } }] }),
+    })
+    sheetId = res.replies[0].duplicateSheet.properties.sheetId
+  } catch (e) {
+    // Two payments for a new month at once: the other request created it first.
+    const existing = (await listTabs()).find((t) => t.title.toLowerCase() === title.toLowerCase())
+    if (!existing) throw e
+    return { ...existing, rows: [], columns: tmpl.columns, headerRow: tmpl.headerRow }
+  }
+  // Keep the template's header and formatting; remove the copied payments.
+  await sheets(`/values/${encodeURIComponent(`${a1(title)}A${tmpl.headerRow + 1}:Z`)}:clear`, { method: 'POST', body: '{}' })
+  const tab: Tab = { sheetId, title, rows: [], columns: tmpl.columns, headerRow: tmpl.headerRow }
+  tracker.tabs.push(tab)
+  return tab
 }
 
 /** Build a full sheet row (A..last mapped column) from field values. */
-function toRowValues(sheet: Sheet, rec: Record<Field, string>) {
-  const width = Math.max(...Object.values(sheet.columns)) + 1
+function toRowValues(tab: Tab, rec: Record<Field, string>) {
+  const width = Math.max(...Object.values(tab.columns)) + 1
   const out: (string | null)[] = Array(width).fill(null)
-  for (const f of FIELDS) out[sheet.columns[f]] = rec[f]
+  for (const f of FIELDS) out[tab.columns[f]] = rec[f]
   return out
 }
 
-/** Append a payment row after the last row of the table. */
-export async function appendRow(sheet: Sheet, rec: Record<Field, string>) {
-  const range = `${tab()}A${sheet.headerRow}:${col(Math.max(...Object.values(sheet.columns)))}`
+/** Append a payment row after the last row of a tab's table. */
+export async function appendRow(tab: Tab, rec: Record<Field, string>) {
+  const range = `${a1(tab.title)}A${tab.headerRow}:${col(Math.max(...Object.values(tab.columns)))}`
   await sheets(
     `/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,
-    { method: 'POST', body: JSON.stringify({ values: [toRowValues(sheet, rec)] }) },
+    { method: 'POST', body: JSON.stringify({ values: [toRowValues(tab, rec)] }) },
   )
 }
 
-/** Delete one whole sheet row (the rows below move up). */
-export async function deleteRow(row: number) {
-  // Structural edits need the tab's numeric sheetId, not its name.
-  const { sheets: tabs = [] } = await sheets('?fields=sheets.properties(sheetId,title)')
-  const name = Deno.env.get('FEE_SHEET_TAB')
-  const target = name ? tabs.find((t: { properties: { title: string } }) => t.properties.title === name) : tabs[0]
-  if (!target) throw new Error(`Fee sheet tab "${name}" not found.`)
+/** Delete one whole row of a tab (the rows below move up). */
+export async function deleteRow(tab: Tab, row: number) {
   await sheets(':batchUpdate', {
     method: 'POST',
     body: JSON.stringify({
-      requests: [{ deleteDimension: { range: { sheetId: target.properties.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }],
+      requests: [{ deleteDimension: { range: { sheetId: tab.sheetId, dimension: 'ROWS', startIndex: row - 1, endIndex: row } } }],
     }),
   })
 }
 
-/** Overwrite only the mapped columns of one sheet row. */
-export async function updateRow(sheet: Sheet, row: number, rec: Record<Field, string>) {
+/** Overwrite only the mapped columns of one row of a tab. */
+export async function updateRow(tab: Tab, row: number, rec: Record<Field, string>) {
   const data = FIELDS.map((f) => ({
-    range: `${tab()}${col(sheet.columns[f])}${row}`,
+    range: `${a1(tab.title)}${col(tab.columns[f])}${row}`,
     values: [[rec[f]]],
   }))
   await sheets('/values:batchUpdate', {

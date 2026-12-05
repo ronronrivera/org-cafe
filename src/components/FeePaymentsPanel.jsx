@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Plus, Pencil, Trash2, RefreshCw, Search, Loader2, X } from 'lucide-react'
 import ConfirmModal from './ConfirmModal'
-import { listFeeRows, addFeeRow, updateFeeRow, deleteFeeRow, sheetDateToIso, FEE_RULES } from '../lib/fees'
+import { listFeeRows, addFeeRow, updateFeeRow, deleteFeeRow, sheetDateToIso, monthOf, FEE_RULES } from '../lib/fees'
 
 const EMPTY = { date: '', or_number: '', student_id: '', name: '', received_by: '' }
 const today = () => new Date().toLocaleDateString('en-CA') // YYYY-MM-DD, local time
@@ -31,10 +31,11 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
     if (invalid) return setTouched({ date: true, or_number: true, student_id: true, name: true, received_by: true })
     setSaving(true)
     setError(null)
-    const { error } = original ? await updateFeeRow(original, form) : await addFeeRow(form)
+    const { data, error } = original ? await updateFeeRow(original, form) : await addFeeRow(form)
     setSaving(false)
     if (error) setError(error)
-    else onSaved(original ? 'Row updated in the sheet.' : 'Payment added to the sheet.')
+    else if (data?.tab) onSaved(original ? `Row moved to the “${data.tab}” tab.` : `Payment added to the “${data.tab}” tab.`)
+    else onSaved('Row updated in the sheet.')
   }
 
   const field =
@@ -55,7 +56,7 @@ const FeeRowModal = ({ original, receivers, onClose, onSaved }) => {
           <div>
             <h2 className="text-lg font-semibold text-slate-800">{original ? 'Edit payment' : 'Record payment'}</h2>
             <p className="text-xs text-slate-400">
-              {original ? `Sheet row ${original.row}` : 'Appended to the LCO fee tracker sheet'}
+              {original ? `${original.tab} · row ${original.row}` : 'Added to the tab for its month of collection'}
             </p>
           </div>
           <button type="button" onClick={onClose} className="rounded-md p-1.5 text-slate-400 transition hover:bg-slate-100">
@@ -137,6 +138,7 @@ const FeePaymentsPanel = () => {
   const [receiver, setReceiver] = useState('')
   const [series, setSeries] = useState('')
   const [date, setDate] = useState('')
+  const [month, setMonth] = useState('')
 
   const apply = ({ data, error }) => {
     setRows(data)
@@ -163,6 +165,8 @@ const FeePaymentsPanel = () => {
   const receivers = distinct((r) => r.received_by).sort()
   const seriesList = distinct((r) => r.student_id.split('-')[0]).sort().reverse()
   const dates = distinct((r) => r.date)
+  // Months by collection date (newest first), matching the sheet's month tabs.
+  const months = distinct((r) => monthOf(r.date)).sort((a, b) => new Date(`1 ${b}`) - new Date(`1 ${a}`))
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -171,9 +175,10 @@ const FeePaymentsPanel = () => {
         (!q || [r.student_id, r.name, r.or_number].some((v) => v.toLowerCase().includes(q))) &&
         (!receiver || r.received_by === receiver) &&
         (!series || r.student_id.split('-')[0] === series) &&
-        (!date || r.date === date),
+        (!date || r.date === date) &&
+        (!month || monthOf(r.date) === month),
     )
-  }, [rows, query, receiver, series, date])
+  }, [rows, query, receiver, series, date, month])
 
   const handleSaved = (text) => {
     setEditing(null)
@@ -244,6 +249,12 @@ const FeePaymentsPanel = () => {
               </option>
             ))}
           </select>
+          <select value={month} onChange={(e) => setMonth(e.target.value)} className={select}>
+            <option value="">All months</option>
+            {months.map((m) => (
+              <option key={m}>{m}</option>
+            ))}
+          </select>
           <select value={date} onChange={(e) => setDate(e.target.value)} className={select}>
             <option value="">All dates</option>
             {dates.map((d) => (
@@ -279,7 +290,7 @@ const FeePaymentsPanel = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {visible.map((r) => (
-                  <tr key={r.row} className="hover:bg-slate-50">
+                  <tr key={`${r.tab}-${r.row}`} className="hover:bg-slate-50">
                     <td className="whitespace-nowrap px-6 py-3 text-slate-500">{r.date}</td>
                     <td className="px-6 py-3 text-slate-500">{r.or_number || '—'}</td>
                     <td className="px-6 py-3 font-medium text-slate-800">{r.student_id}</td>
@@ -328,7 +339,7 @@ const FeePaymentsPanel = () => {
         createPortal(
           <ConfirmModal
             title="Delete this payment?"
-            message={`${deleting.student_id} · ${deleting.name} (sheet row ${deleting.row}) will be removed from the LCO fee tracker sheet. This can't be undone here.`}
+            message={`${deleting.student_id} · ${deleting.name} (${deleting.tab}, row ${deleting.row}) will be removed from the LCO fee tracker sheet. This can't be undone here.`}
             confirmLabel="Delete payment"
             loading={deleteBusy}
             onConfirm={confirmDelete}

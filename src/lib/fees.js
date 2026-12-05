@@ -48,7 +48,7 @@ async function invoke(fn, body) {
 /** Public lookup. Resolves to { data: { student_id, status } } on success. */
 export const lookupFeeStatus = (studentId) => invoke('fee-lookup', { student_id: studentId?.trim() })
 
-/** Admin: every row of the tracker, each with its 1-based sheet `row`. */
+/** Admin: every row of the tracker (all month tabs), each with its `tab` and 1-based sheet `row`. */
 export async function listFeeRows() {
   const { data, error } = await invoke('fee-sheet', { action: 'list' })
   return { data: data?.rows ?? [], error }
@@ -59,12 +59,20 @@ export const addFeeRow = (record) => invoke('fee-sheet', { action: 'add', record
 
 /** Admin: edit one row; `original` is the row as loaded, used to detect sheet changes. */
 export const updateFeeRow = (original, record) =>
-  invoke('fee-sheet', { action: 'update', row: original.row, original, record })
+  invoke('fee-sheet', { action: 'update', tab: original.tab, row: original.row, original, record })
 
 /** Admin: delete one row; refused if the row no longer matches `original`. */
-export const deleteFeeRow = (original) => invoke('fee-sheet', { action: 'delete', row: original.row, original })
+export const deleteFeeRow = (original) => invoke('fee-sheet', { action: 'delete', tab: original.tab, row: original.row, original })
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+
+/** "19 January 2026" → "January 2026" (the month tab it belongs to); '' if unparseable. */
+export function monthOf(value = '') {
+  const iso = sheetDateToIso(value)
+  if (!iso) return ''
+  const m = MONTHS[Number(iso.slice(5, 7)) - 1]
+  return `${m[0].toUpperCase()}${m.slice(1)} ${iso.slice(0, 4)}`
+}
 
 /** "19 January 2026" (the sheet's style) → "2026-01-19" for <input type="date">; '' if unparseable. */
 export function sheetDateToIso(value = '') {
