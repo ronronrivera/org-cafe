@@ -26,8 +26,8 @@ const Carousel = ({ props = {}, editable = false }) => {
 
   const heading = (props.title || props.subtitle) && (
     <div className="px-8 pb-4 pt-8 text-center">
-      {props.title && <h2 className="text-2xl font-bold text-slate-800 md:text-3xl">{props.title}</h2>}
-      {props.subtitle && <p className="mt-1 text-slate-500">{props.subtitle}</p>}
+      {props.title && <h2 className="text-2xl font-bold text-slate-800 md:text-3xl" style={{ color: props.titleColor || undefined }}>{props.title}</h2>}
+      {props.subtitle && <p className="mt-1 text-slate-500" style={{ color: props.subtitleColor || undefined }}>{props.subtitle}</p>}
     </div>
   )
 

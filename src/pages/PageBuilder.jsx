@@ -12,6 +12,7 @@ import CanvasElement from '../components/CanvasElement'
 import Block from '../components/blocks/Block'
 import ComponentProps from '../components/blocks/ComponentProps'
 import ConfirmModal from '../components/ConfirmModal'
+import ColorField from '../components/ColorField'
 import { getMyOrganization, uploadImage } from '../lib/organizations'
 import {
   getPageLayout, savePageLayout, normalizeConfig, seedConfigFromOrg, newElement,
@@ -940,22 +941,28 @@ const PageBuilder = () => {
               {(selected.type === 'text' || selected.type === 'heading') && (
                 <>
                   <label className="block"><span className={label}>Content</span><textarea rows={3} className={input + ' mt-1 resize-none'} value={selected.content} onChange={(e) => updateEl(selected.id, { content: e.target.value })} /></label>
-                  <div className="flex gap-2">
-                    <label className="flex-1"><span className={label}>Font size</span><input type="number" className={input + ' mt-1'} value={selected.style.fontSize} onChange={(e) => updateStyle(selected.id, { fontSize: Number(e.target.value) || 12 })} /></label>
-                    <label><span className={label}>Color</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.color} onChange={(e) => updateStyle(selected.id, { color: e.target.value })} /></label>
-                  </div>
+                  <label className="block"><span className={label}>Font size</span><input type="number" className={input + ' mt-1'} value={selected.style.fontSize} onChange={(e) => updateStyle(selected.id, { fontSize: Number(e.target.value) || 12 })} /></label>
+                  {/* Picking a text colour also turns "Hollow letters" off — otherwise the colour is invisible. */}
+                  <ColorField label="Text colour" value={selected.style.color} onChange={(c) => updateStyle(selected.id, { color: c, noFill: false })} />
+                  {selected.style.noFill && <p className="text-[11px] text-amber-600">“Hollow letters” is on, so only the outline shows. Pick a text colour to fill the letters again.</p>}
                   <div className="flex gap-1">
                     <button onClick={() => updateStyle(selected.id, { bold: !selected.style.bold })} className={'rounded-md border p-1.5 ' + (selected.style.bold ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}><Bold className="h-4 w-4" /></button>
                     {[['left', AlignLeft], ['center', AlignCenter], ['right', AlignRight]].map(([a, Icon]) => (<button key={a} onClick={() => updateStyle(selected.id, { align: a })} className={'rounded-md border p-1.5 ' + (selected.style.align === a ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-500')}><Icon className="h-4 w-4" /></button>))}
                   </div>
                   {/* Outline keeps light text readable on light backgrounds (and lets you make hollow letters). */}
                   <div className="rounded-md border border-slate-200 p-2">
-                    <p className={label}>Outline</p>
-                    <div className="mt-1 flex items-end gap-2">
-                      <label className="flex-1"><span className="text-[11px] text-slate-400">Thickness (0 = off)</span><input type="number" min="0" max="12" className={input + ' mt-0.5'} value={selected.style.outlineWidth ?? 0} onChange={(e) => updateStyle(selected.id, { outlineWidth: Math.max(0, Math.min(12, Number(e.target.value) || 0)) })} /></label>
-                      <label><span className="text-[11px] text-slate-400">Colour</span><input type="color" className="mt-0.5 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.outlineColor || '#000000'} onChange={(e) => updateStyle(selected.id, { outlineColor: e.target.value, outlineWidth: selected.style.outlineWidth || 2 })} /></label>
-                    </div>
-                    <label className="mt-2 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" className="accent-emerald-700" checked={!!selected.style.noFill} onChange={(e) => updateStyle(selected.id, { noFill: e.target.checked, outlineWidth: selected.style.outlineWidth || 2 })} /> Hollow letters (outline only)</label>
+                    {/* Off by default and kept apart from "Text colour": its colour only paints the letter edges. */}
+                    <label className="flex items-center gap-2 text-xs font-medium text-slate-600">
+                      <input type="checkbox" className="accent-emerald-700" checked={(selected.style.outlineWidth ?? 0) > 0} onChange={(e) => updateStyle(selected.id, e.target.checked ? { outlineWidth: 2 } : { outlineWidth: 0, noFill: false })} />
+                      Outline around the letters
+                    </label>
+                    {(selected.style.outlineWidth ?? 0) > 0 && (
+                      <>
+                        <label className="mt-1 block"><span className="text-[11px] text-slate-400">Outline thickness</span><input type="number" min="1" max="12" className={input + ' mt-0.5'} value={selected.style.outlineWidth ?? 0} onChange={(e) => updateStyle(selected.id, { outlineWidth: Math.max(1, Math.min(12, Number(e.target.value) || 1)) })} /></label>
+                        <div className="mt-2"><ColorField label="Outline colour (edges only)" value={selected.style.outlineColor || '#000000'} onChange={(c) => updateStyle(selected.id, { outlineColor: c })} /></div>
+                        <label className="mt-2 flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" className="accent-emerald-700" checked={!!selected.style.noFill} onChange={(e) => updateStyle(selected.id, { noFill: e.target.checked, outlineWidth: selected.style.outlineWidth || 2 })} /> Hollow letters (outline only)</label>
+                      </>
+                    )}
                   </div>
                 </>
               )}
@@ -971,11 +978,9 @@ const PageBuilder = () => {
                     <input className={input + ' mt-1' + (isSafeLink(selected.href) ? '' : ' border-red-400')} value={selected.href || ''} onChange={(e) => updateEl(selected.id, { href: e.target.value })} placeholder="https://facebook.com/..." />
                     {!isSafeLink(selected.href) && <span className="mt-1 block text-[11px] text-red-600">{LINK_HINT}</span>}
                   </label>
-                  <div className="flex gap-2">
-                    <label className="flex-1"><span className={label}>Font size</span><input type="number" className={input + ' mt-1'} value={selected.style.fontSize} onChange={(e) => editButton(selected.id, {}, { fontSize: Number(e.target.value) || 12 })} /></label>
-                    <label><span className={label}>Text</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.color} onChange={(e) => updateStyle(selected.id, { color: e.target.value })} /></label>
-                    <label><span className={label}>Fill</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.bg} onChange={(e) => updateStyle(selected.id, { bg: e.target.value })} /></label>
-                  </div>
+                  <label className="block"><span className={label}>Font size</span><input type="number" className={input + ' mt-1'} value={selected.style.fontSize} onChange={(e) => editButton(selected.id, {}, { fontSize: Number(e.target.value) || 12 })} /></label>
+                  <ColorField label="Text colour" value={selected.style.color} onChange={(c) => updateStyle(selected.id, { color: c })} />
+                  <ColorField label="Button colour" value={selected.style.bg} onChange={(c) => updateStyle(selected.id, { bg: c })} />
                   <div className="flex gap-2">
                     <label className="flex-1"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>
                   </div>
@@ -1017,17 +1022,15 @@ const PageBuilder = () => {
                       ))}
                     </div>
                   )}
-                  <div className="flex gap-2">
-                    <label><span className={label}>{selected.style.fill === 'image' ? 'Fallback' : 'Colour'}</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.bg} onChange={(e) => updateStyle(selected.id, { bg: e.target.value })} /></label>
-                    {selected.shape !== 'triangle' && selected.shape !== 'ellipse' && (<label className="flex-1"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>)}
-                  </div>
+                  <ColorField label={selected.style.fill === 'image' ? 'Fallback colour' : 'Colour'} value={selected.style.bg} onChange={(c) => updateStyle(selected.id, { bg: c })} />
+                  {selected.shape !== 'triangle' && selected.shape !== 'ellipse' && (<label className="block"><span className={label}>Corner radius</span><input type="number" className={input + ' mt-1'} value={selected.style.radius} onChange={(e) => updateStyle(selected.id, { radius: Number(e.target.value) })} /></label>)}
                 </>
               )}
               {selected.type === 'draw' && (
-                <div className="flex gap-2">
-                  <label><span className={label}>Stroke</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={selected.style.stroke} onChange={(e) => updateStyle(selected.id, { stroke: e.target.value })} /></label>
-                  <label className="flex-1"><span className={label}>Thickness</span><input type="number" className={input + ' mt-1'} value={selected.style.strokeWidth} onChange={(e) => updateStyle(selected.id, { strokeWidth: Math.max(1, Number(e.target.value) || 1) })} /></label>
-                </div>
+                <>
+                  <ColorField label="Stroke colour" value={selected.style.stroke} onChange={(c) => updateStyle(selected.id, { stroke: c })} />
+                  <label className="block"><span className={label}>Thickness</span><input type="number" className={input + ' mt-1'} value={selected.style.strokeWidth} onChange={(e) => updateStyle(selected.id, { strokeWidth: Math.max(1, Number(e.target.value) || 1) })} /></label>
+                </>
               )}
               {(() => {
                 const shownH = elHeight(selected)

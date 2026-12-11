@@ -7,8 +7,8 @@ const Gallery = ({ props = {}, editable = false }) => {
   const cols = props.columns || 3
   const heading = (props.title || props.subtitle) && (
     <div className="mb-6 text-center">
-      {props.title && <h2 className="text-2xl font-bold text-slate-800 md:text-3xl">{props.title}</h2>}
-      {props.subtitle && <p className="mt-1 text-slate-500">{props.subtitle}</p>}
+      {props.title && <h2 className="text-2xl font-bold text-slate-800 md:text-3xl" style={{ color: props.titleColor || undefined }}>{props.title}</h2>}
+      {props.subtitle && <p className="mt-1 text-slate-500" style={{ color: props.subtitleColor || undefined }}>{props.subtitle}</p>}
     </div>
   )
   if (images.length === 0) {

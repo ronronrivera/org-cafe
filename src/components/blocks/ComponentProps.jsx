@@ -1,5 +1,6 @@
 import { Trash2, Plus, Image as ImageIcon, Loader2 } from 'lucide-react'
 import { isSafeLink, LINK_HINT } from '../../lib/links'
+import ColorField from '../ColorField'
 
 const L = 'text-xs font-medium text-slate-500'
 const I = 'w-full rounded-md border border-slate-200 px-2 py-1.5 text-sm text-slate-700 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500'
@@ -34,9 +35,7 @@ const ImageList = ({ images = [], set, onUploadMany, uploading }) => {
   )
 }
 
-const Color = ({ label, value, onChange }) => (
-  <label><span className={L}>{label}</span><input type="color" className="mt-1 block h-8 w-10 cursor-pointer rounded border border-slate-200 bg-transparent p-0.5" value={value || '#000000'} onChange={(e) => onChange(e.target.value)} /></label>
-)
+const Color = ColorField
 
 // `targets`: [{ label, value }] — this design's pages (?page=…) and anchored sections (#…).
 const Links = ({ links = [], set, targets = [] }) => (
@@ -67,7 +66,9 @@ const Links = ({ links = [], set, targets = [] }) => (
 const TitleFields = ({ p, set }) => (
   <>
     <label className="block"><span className={L}>Title (optional)</span><input className={I + ' mt-1'} placeholder="e.g. Photos" value={p.title || ''} onChange={(e) => set({ title: e.target.value })} /></label>
+    {p.title && <Color label="Title colour" value={p.titleColor || '#1e293b'} onChange={(v) => set({ titleColor: v })} />}
     <label className="block"><span className={L}>Subtitle (optional)</span><input className={I + ' mt-1'} value={p.subtitle || ''} onChange={(e) => set({ subtitle: e.target.value })} /></label>
+    {p.subtitle && <Color label="Subtitle colour" value={p.subtitleColor || '#64748b'} onChange={(v) => set({ subtitleColor: v })} />}
   </>
 )
 
@@ -86,7 +87,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Title</span><input className={I + ' mt-1'} value={p.title || ''} onChange={(e) => set({ title: e.target.value })} /></label>
           <div><p className={L}>Logo</p><div className="mt-1 flex items-center gap-2">{p.logo && <img src={p.logo} alt="" className="h-8 w-8 rounded object-cover" />}<FileBtn onUpload={onUpload} uploading={uploading} cb={(url) => set({ logo: url })} />{p.logo && <button onClick={() => set({ logo: '' })} className="text-xs text-red-500 hover:underline">Remove</button>}</div></div>
           <div><p className={L}>Nav links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} targets={linkTargets} /></div></div>
-          <div className="flex gap-4"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
     case 'hero':
@@ -98,7 +99,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Button label</span><input className={I + ' mt-1'} value={p.buttonLabel} onChange={(e) => set({ buttonLabel: e.target.value })} /></label>
           <label className="block"><span className={L}>Button link</span><input className={I + ' mt-1'} value={p.buttonHref} onChange={(e) => set({ buttonHref: e.target.value })} /></label>
           <div className="flex gap-2">{['center', 'left'].map((a) => (<button key={a} onClick={() => set({ align: a })} className={'flex-1 rounded-md border px-2 py-1 text-xs font-medium capitalize ' + (p.align === a ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600')}>{a}</button>))}</div>
-          <div className="flex items-center gap-4"><Color label="Background" value={p.bgColor} onChange={(v) => set({ bgColor: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bgColor} onChange={(v) => set({ bgColor: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
           <div><p className={L}>Background image</p><div className="mt-1 flex items-center gap-2">{p.image && <img src={p.image} alt="" className="h-10 w-16 rounded object-cover" />}<FileBtn onUpload={onUpload} uploading={uploading} cb={(url) => set({ image: url })} />{p.image && <button onClick={() => set({ image: '' })} className="text-xs text-red-500 hover:underline">Remove</button>}</div></div>
           <label className="block"><span className={L}>Height (px)</span><input type="number" className={I + ' mt-1'} value={p.height} onChange={(e) => set({ height: Number(e.target.value) || 200 })} /></label>
         </div>
@@ -110,7 +111,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Heading</span><input className={I + ' mt-1'} value={p.heading} onChange={(e) => set({ heading: e.target.value })} /></label>
           <label className="block"><span className={L}>Body</span><textarea rows={5} className={I + ' mt-1 resize-none'} value={p.body} onChange={(e) => set({ body: e.target.value })} /></label>
           <div className="flex gap-2">{['left', 'center', 'right'].map((a) => (<button key={a} onClick={() => set({ align: a })} className={'flex-1 rounded-md border px-2 py-1 text-xs font-medium capitalize ' + (p.align === a ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600')}>{a}</button>))}</div>
-          <div className="flex gap-4"><Color label="Heading" value={p.color} onChange={(v) => set({ color: v })} /><Color label="Body" value={p.bodyColor} onChange={(v) => set({ bodyColor: v })} /></div>
+          <div className="space-y-3"><Color label="Heading" value={p.color} onChange={(v) => set({ color: v })} /><Color label="Body" value={p.bodyColor} onChange={(v) => set({ bodyColor: v })} /></div>
         </div>
       )
     case 'button':
@@ -120,7 +121,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Label</span><input className={I + ' mt-1'} value={p.label} onChange={(e) => set({ label: e.target.value })} /></label>
           <label className="block"><span className={L}>Link (URL)</span><input className={I + ' mt-1'} value={p.href} onChange={(e) => set({ href: e.target.value })} placeholder="https://…" /></label>
           <div className="flex gap-2">{['left', 'center', 'right'].map((a) => (<button key={a} onClick={() => set({ align: a })} className={'flex-1 rounded-md border px-2 py-1 text-xs font-medium capitalize ' + (p.align === a ? 'border-emerald-600 bg-emerald-50 text-emerald-700' : 'border-slate-200 text-slate-600')}>{a}</button>))}</div>
-          <div className="flex items-center gap-4"><Color label="Fill" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Fill" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
           <div className="flex gap-2">
             <label className="flex-1"><span className={L}>Font size</span><input type="number" className={I + ' mt-1'} value={p.size} onChange={(e) => set({ size: Number(e.target.value) || 12 })} /></label>
             <label className="flex-1"><span className={L}>Corner radius</span><input type="number" className={I + ' mt-1'} value={p.radius} onChange={(e) => set({ radius: Number(e.target.value) })} /></label>
@@ -134,7 +135,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Text</span><input className={I + ' mt-1'} value={p.text} onChange={(e) => set({ text: e.target.value })} /></label>
           <label className="block"><span className={L}>Button label</span><input className={I + ' mt-1'} value={p.buttonLabel} onChange={(e) => set({ buttonLabel: e.target.value })} /></label>
           <label className="block"><span className={L}>Button link</span><input className={I + ' mt-1'} value={p.buttonHref} onChange={(e) => set({ buttonHref: e.target.value })} /></label>
-          <div className="flex gap-4"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
     case 'cardgrid':
@@ -142,6 +143,13 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Card grid</p>
           <label className="block"><span className={L}>Title</span><input className={I + ' mt-1'} value={p.title} onChange={(e) => set({ title: e.target.value })} /></label>
+          {p.title && <Color label="Title colour" value={p.titleColor || '#1e293b'} onChange={(v) => set({ titleColor: v })} />}
+          <div className="space-y-3 rounded-md border border-slate-200 p-2">
+            <p className={L}>Card colours</p>
+            <Color label="Card background" value={p.cardBg || '#ffffff'} onChange={(v) => set({ cardBg: v })} />
+            <Color label="Card title" value={p.cardTitleColor || '#1e293b'} onChange={(v) => set({ cardTitleColor: v })} />
+            <Color label="Card text" value={p.cardTextColor || '#64748b'} onChange={(v) => set({ cardTextColor: v })} />
+          </div>
           <label className="block"><span className={L}>Columns</span><input type="number" min="1" max="4" className={I + ' mt-1'} value={p.columns} onChange={(e) => set({ columns: Math.max(1, Math.min(4, Number(e.target.value) || 1)) })} /></label>
           <div className="space-y-2">
             {(p.cards || []).map((card, idx) => (
@@ -192,7 +200,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Footer</p>
           <label className="block"><span className={L}>Text</span><input className={I + ' mt-1'} value={p.text} onChange={(e) => set({ text: e.target.value })} /></label>
           <div><p className={L}>Links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} targets={linkTargets} /></div></div>
-          <div className="flex gap-4"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
     default:
