@@ -239,6 +239,19 @@ export const sectionBgStyle = (bg) => {
   return { backgroundColor: bg.color || '#ffffff' }
 }
 
+// Section background split for transparency (`bg.transparency`, 0–100). Solid
+// backgrounds stay on the section itself; a see-through one is drawn on its
+// own layer behind the content (z-index −1 inside an isolated section) so only
+// the background fades — not the text, blocks, or elements on top.
+export const sectionBgParts = (bg) => {
+  const t = Number(bg?.transparency) || 0
+  if (!bg || bg.type === 'none' || t <= 0) return { wrapper: sectionBgStyle(bg), layer: null }
+  return {
+    wrapper: { isolation: 'isolate' },
+    layer: { position: 'absolute', inset: 0, zIndex: -1, pointerEvents: 'none', opacity: 1 - Math.min(100, t) / 100, ...sectionBgStyle(bg) },
+  }
+}
+
 // Rendered height of an element, or null when it depends on the content (text).
 // Images/videos keep their aspect via `ratio` (natural height / width), measured on
 // load, unless the user set a height (`h`), which crops the media to fill the box.

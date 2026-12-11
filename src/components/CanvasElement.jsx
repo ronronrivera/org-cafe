@@ -9,9 +9,10 @@ const SHAPE_CLIP = { triangle: 'polygon(50% 0, 100% 100%, 0 100%)' }
 // reports an image/video's natural height÷width once it loads (builder only).
 const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) => {
   const s = el.style || {}
+  const opacity = s.opacity != null && s.opacity < 100 ? { opacity: s.opacity / 100 } : {} // style.opacity is 0–100 %
   const base = positioned
-    ? { position: 'absolute', left: el.x, top: el.y, width: el.w }
-    : { position: 'relative', width: '100%' }
+    ? { position: 'absolute', left: el.x, top: el.y, width: el.w, ...opacity }
+    : { position: 'relative', width: '100%', ...opacity }
 
   if (el.type === 'video') {
     const embed = getEmbedUrl(el.content)

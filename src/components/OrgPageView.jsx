@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import CanvasElement from './CanvasElement'
 import Block from './blocks/Block'
-import { normalizeConfig, sectionBgStyle, pageSlug } from '../lib/pageBuilder'
+import { normalizeConfig, sectionBgParts, pageSlug } from '../lib/pageBuilder'
 
 // Read-only render of a multi-page, multi-section design. All pages are shown
 // one after another as one long strip. Canvas sections scale by their page
@@ -42,7 +42,9 @@ const OrgPageView = ({ config }) => {
         const colW = page.width * scale
         return (
           <div key={page.id} id={`page-${pageSlug(page, pi)}`} className="mx-auto" style={{ width: colW, marginTop: pi === 0 ? 0 : cfg.sectionGap }}>
-            {page.sections.map((section, si) => (
+            {page.sections.map((section, si) => {
+              const bg = sectionBgParts(section.background)
+              return (
               <div key={section.id} id={section.anchor || undefined} style={{ height: section.height * scale, marginTop: si === 0 ? 0 : cfg.sectionGap, scrollMarginTop: 16 }}>
                 {/* Every section clips to its box so pen strokes / elements can't spill into the next one. */}
                 <div
@@ -53,16 +55,18 @@ const OrgPageView = ({ config }) => {
                     transformOrigin: 'top left',
                     position: 'relative',
                     overflow: 'hidden',
-                    ...sectionBgStyle(section.background),
+                    ...bg.wrapper,
                   }}
                 >
+                  {bg.layer && <div aria-hidden style={bg.layer} />}
                   {section.kind === 'component' && <Block section={section} />}
                   {(section.elements || []).map((el) => (
                     <CanvasElement key={el.id} el={el} />
                   ))}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         )
       })}

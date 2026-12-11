@@ -17,7 +17,7 @@ import { getMyOrganization, uploadImage } from '../lib/organizations'
 import {
   getPageLayout, savePageLayout, normalizeConfig, seedConfigFromOrg, newElement,
   newPage, newCanvasSection, newComponentSection, newTemplateSection, TEMPLATES, PRESET_COLORS, CANVAS_W, COMPONENTS,
-  elHeight, getEmbedUrl, sectionBgStyle, SECTION_GAPS, pageName, pageSlug, anchorSlug, orgHeaderProps, orgFooterProps, findBadLinks,
+  elHeight, getEmbedUrl, sectionBgParts, SECTION_GAPS, pageName, pageSlug, anchorSlug, orgHeaderProps, orgFooterProps, findBadLinks,
 } from '../lib/pageBuilder'
 import { slugify } from '../lib/slug'
 import { isSafeLink, LINK_HINT } from '../lib/links'
@@ -797,6 +797,12 @@ const PageBuilder = () => {
                         )}
                       </div>
                     )}
+                    {sbg.type !== 'none' && (
+                      <label className="mt-2 block text-xs text-slate-500">Transparency: {sbg.transparency ?? 0}%
+                        <input type="range" min="0" max="100" value={sbg.transparency ?? 0} onChange={(e) => patchSectionBg(activeSection.id, { transparency: Number(e.target.value) })} className="mt-1 w-full accent-emerald-700" />
+                        <span className="block text-[11px] text-slate-400">0% = solid. Higher lets the page backdrop show through; text and elements stay solid.</span>
+                      </label>
+                    )}
                     <label className="mt-3 block">
                       <span className={label}>Anchor name (optional)</span>
                       <input className={input + ' mt-1'} placeholder="e.g. activities" value={activeSection.anchor || ''} onChange={(e) => { snapshot(true); patchSection(activeSection.id, (s) => ({ ...s, anchor: anchorSlug(e.target.value) })) }} />
@@ -877,8 +883,9 @@ const PageBuilder = () => {
                   onPointerMove={onSecMove}
                   onPointerUp={onSecUp}
                   className={'relative overflow-hidden ' + (gap > 0 ? 'shadow-xl' : '')}
-                  style={{ width: pw(page), ...(section.kind === 'canvas' ? { height: section.height } : {}), outline: section.id === activeSectionId ? '2px solid #10b981' : 'none', outlineOffset: gap > 0 ? 2 : -2, cursor: tool === 'pen' ? 'crosshair' : 'default', ...sectionBgStyle(section.background) }}
+                  style={{ width: pw(page), ...(section.kind === 'canvas' ? { height: section.height } : {}), outline: section.id === activeSectionId ? '2px solid #10b981' : 'none', outlineOffset: gap > 0 ? 2 : -2, cursor: tool === 'pen' ? 'crosshair' : 'default', ...sectionBgParts(section.background).wrapper }}
                 >
+                  {sectionBgParts(section.background).layer && <div aria-hidden style={sectionBgParts(section.background).layer} />}
                   {section.kind === 'component' && (
                     <div className="pointer-events-none">
                       <AutoHeight onHeight={(h) => setSectionHeightSilent(section.id, h)}>
@@ -1054,6 +1061,9 @@ const PageBuilder = () => {
                 )
               })()}
               <div>
+                <label className="mb-3 block text-xs font-medium text-slate-500">Opacity: {selected.style?.opacity ?? 100}%
+                  <input type="range" min="5" max="100" value={selected.style?.opacity ?? 100} onChange={(e) => updateStyle(selected.id, { opacity: Number(e.target.value) })} className="mt-1 w-full accent-emerald-700" />
+                </label>
                 <p className={label}>Layer</p>
                 <div className="mt-1 grid grid-cols-4 gap-1">
                   {[['back', SendToBack, 'Send to back (Ctrl+Shift+[)'], [-1, ArrowDown, 'Send backward (Ctrl+[)'], [1, ArrowUp, 'Bring forward (Ctrl+])'], ['front', BringToFront, 'Bring to front (Ctrl+Shift+])']].map(([dir, Icon, t]) => (
