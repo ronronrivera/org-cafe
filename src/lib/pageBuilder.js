@@ -239,6 +239,17 @@ export const sectionBgStyle = (bg) => {
   return { backgroundColor: bg.color || '#ffffff' }
 }
 
+// "#0f766e" + transparency 40 → "rgba(15, 118, 110, 0.6)". Used for a block's own
+// background colour (Header/Footer/CTA), whose text should stay solid.
+export const fadeColor = (hex, transparency = 0) => {
+  const t = Math.min(100, Math.max(0, Number(transparency) || 0))
+  const h = String(hex || '').replace('#', '')
+  if (!t || !/^([0-9a-f]{3}|[0-9a-f]{6})$/i.test(h)) return hex
+  const full = h.length === 3 ? h.split('').map((c) => c + c).join('') : h
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(full.slice(i, i + 2), 16))
+  return `rgba(${r}, ${g}, ${b}, ${1 - t / 100})`
+}
+
 // Section background split for transparency (`bg.transparency`, 0–100). Solid
 // backgrounds stay on the section itself; a see-through one is drawn on its
 // own layer behind the content (z-index −1 inside an isolated section) so only

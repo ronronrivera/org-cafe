@@ -63,6 +63,13 @@ const Links = ({ links = [], set, targets = [] }) => (
   </div>
 )
 
+// See-through block background (text stays solid), e.g. a header over a photo backdrop.
+const BgTransparency = ({ p, set }) => (
+  <label className="block text-xs text-slate-500">Background transparency: {p.bgTransparency ?? 0}%
+    <input type="range" min="0" max="100" value={p.bgTransparency ?? 0} onChange={(e) => set({ bgTransparency: Number(e.target.value) })} className="mt-1 w-full accent-emerald-700" />
+  </label>
+)
+
 const TitleFields = ({ p, set }) => (
   <>
     <label className="block"><span className={L}>Title (optional)</span><input className={I + ' mt-1'} placeholder="e.g. Photos" value={p.title || ''} onChange={(e) => set({ title: e.target.value })} /></label>
@@ -87,7 +94,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Title</span><input className={I + ' mt-1'} value={p.title || ''} onChange={(e) => set({ title: e.target.value })} /></label>
           <div><p className={L}>Logo</p><div className="mt-1 flex items-center gap-2">{p.logo && <img src={p.logo} alt="" className="h-8 w-8 rounded object-cover" />}<FileBtn onUpload={onUpload} uploading={uploading} cb={(url) => set({ logo: url })} />{p.logo && <button onClick={() => set({ logo: '' })} className="text-xs text-red-500 hover:underline">Remove</button>}</div></div>
           <div><p className={L}>Nav links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} targets={linkTargets} /></div></div>
-          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><BgTransparency p={p} set={set} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
     case 'hero':
@@ -135,7 +142,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <label className="block"><span className={L}>Text</span><input className={I + ' mt-1'} value={p.text} onChange={(e) => set({ text: e.target.value })} /></label>
           <label className="block"><span className={L}>Button label</span><input className={I + ' mt-1'} value={p.buttonLabel} onChange={(e) => set({ buttonLabel: e.target.value })} /></label>
           <label className="block"><span className={L}>Button link</span><input className={I + ' mt-1'} value={p.buttonHref} onChange={(e) => set({ buttonHref: e.target.value })} /></label>
-          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><BgTransparency p={p} set={set} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
     case 'cardgrid':
@@ -200,7 +207,7 @@ const ComponentProps = ({ section, update, onUpload, onUploadMany, uploading, li
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Footer</p>
           <label className="block"><span className={L}>Text</span><input className={I + ' mt-1'} value={p.text} onChange={(e) => set({ text: e.target.value })} /></label>
           <div><p className={L}>Links</p><div className="mt-1"><Links links={p.links} set={(links) => set({ links })} targets={linkTargets} /></div></div>
-          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
+          <div className="space-y-3"><Color label="Background" value={p.bg} onChange={(v) => set({ bg: v })} /><BgTransparency p={p} set={set} /><Color label="Text" value={p.color} onChange={(v) => set({ color: v })} /></div>
         </div>
       )
     default:

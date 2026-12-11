@@ -27,13 +27,26 @@ const OrgPageView = ({ config }) => {
       ? { backgroundImage: `url(${backdrop.image})`, backgroundSize: 'cover', backgroundPosition: 'center', backgroundAttachment: 'fixed' }
       : { backgroundColor: backdrop.color || '#e2e8f0' }
 
-  // Page links (?page=<slug>) scroll to that page in the strip.
+  // In-page links scroll smoothly: #anchor → that section, ?page=<slug> → that
+  // page in the strip. The address bar gets #anchor so the link can be shared.
   const onClick = (e) => {
     const href = e.target.closest?.('a')?.getAttribute('href')
-    if (!href?.startsWith('?page=')) return
+    if (!href) return
+    const id = href.startsWith('#') && href.length > 1 ? decodeURIComponent(href.slice(1))
+      : href.startsWith('?page=') ? `page-${href.slice(6)}` : null
+    const target = id && document.getElementById(id)
+    if (!target) return
     e.preventDefault()
-    document.getElementById(`page-${href.slice(6)}`)?.scrollIntoView({ behavior: 'smooth' })
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    if (href.startsWith('#')) window.history.replaceState(null, '', href)
   }
+
+  // Opening a shared link like /org/name#activities: scroll there once laid out.
+  useEffect(() => {
+    if (!containerW || !window.location.hash) return
+    const t = setTimeout(() => document.getElementById(decodeURIComponent(window.location.hash.slice(1)))?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+    return () => clearTimeout(t)
+  }, [containerW > 0]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div ref={wrapRef} onClick={onClick} className="w-full" style={{ paddingTop: 24, paddingBottom: 24, minHeight: '100vh', ...backdropStyle }}>
