@@ -143,27 +143,92 @@ export const newElement = (type, accent = '#059669') => {
   }
 }
 
+// Rough height of wrapped text (for sizing sections around it): ~0.52em per
+// character at this width, line height 1.3 (matching CanvasElement text).
+const textHeight = (text, fontSize, width) => {
+  const perLine = Math.max(10, Math.floor(width / (fontSize * 0.52)))
+  const lines = String(text).split('\n').reduce((n, para) => n + Math.max(1, Math.ceil(para.length / perLine)), 0)
+  return Math.ceil(lines * fontSize * 1.3)
+}
+
+// The default page every org gets until its rep saves their own design. Built
+// from ordinary builder pieces (header block, canvas sections, footer block),
+// so every part stays editable. Brand colours: LCO green + gold.
 export const seedConfigFromOrg = (org = {}) => {
   const c = defaultConfig()
-  const accent = c.accent
-  const els = []
-  let y = 60
+  const W = CANVAS_W
+  const GREEN = '#124e07'
+  const GOLD = '#e2c473'
+  const name = org.org_name || 'Organization'
+  const council = org.org_categories?.category_name || org.category_name
+  const mk = (type, o) => { const b = newElement(type); return { ...b, ...o, style: { ...b.style, ...(o.style || {}) } } }
+
+  // Hero: logo, name, council tag, call-to-action buttons — centred vertically.
+  const hero = newCanvasSection(400)
+  hero.anchor = 'home'
+  hero.background = org.background_image
+    ? { type: 'image', image: org.background_image, color: GREEN, overlay: 55 }
+    : { type: 'color', color: GREEN, image: null }
+  const LOGO = 120
+  const nameSize = name.length > 28 ? 40 : 52
+  const nameH = textHeight(name, nameSize, W - 120)
+  const buttons = [
+    org.fb_page_link && { content: 'Facebook Page', href: org.fb_page_link, style: { color: GREEN, bg: '#ffffff' } },
+    org.join_form_link && { content: 'Join us', href: org.join_form_link, style: { color: GREEN, bg: GOLD } },
+  ].filter(Boolean)
+  const contentH = (org.logo ? LOGO + 24 : 0) + nameH + 14 + 24 + (buttons.length ? 28 + 50 : 0)
+  hero.height = Math.max(340, contentH + 150)
+  let y = Math.round((hero.height - contentH) / 2)
+  const heroEls = []
+  if (!org.background_image) {
+    // Soft decorative shapes on the plain green background.
+    heroEls.push(mk('shape', { shape: 'ellipse', x: W - 260, y: -120, w: 380, h: 380, style: { bg: GOLD, opacity: 14 } }))
+    heroEls.push(mk('shape', { shape: 'ellipse', x: -140, y: hero.height - 190, w: 320, h: 320, style: { bg: '#24b800', opacity: 22 } }))
+  }
   if (org.logo) {
-    els.push({ id: uid(), type: 'image', x: 80, y, w: 96, content: org.logo, style: { radius: 16 } })
-    y += 120
+    // Fixed square box; "contain" fits any logo shape without cropping it.
+    heroEls.push(mk('image', { x: W / 2 - LOGO / 2, y, w: LOGO, h: LOGO, lockRatio: true, content: org.logo, style: { radius: 0, fit: 'contain' } }))
+    y += LOGO + 24
   }
-  els.push({ id: uid(), type: 'heading', x: 80, y, w: 700, content: org.org_name || 'Organization', style: { fontSize: 46, color: '#0f172a', bold: true, align: 'left' } })
-  y += 80
-  if (org.description) {
-    els.push({ id: uid(), type: 'text', x: 80, y, w: 640, content: org.description, style: { fontSize: 18, color: '#475569', bold: false, align: 'left' } })
-    y += 120
-  }
-  if (org.fb_page_link) {
-    els.push({ id: uid(), type: 'button', x: 80, y, w: 190, h: 46, content: 'Facebook Page', href: org.fb_page_link, style: { fontSize: 16, color: '#ffffff', bg: accent, radius: 10, align: 'center' } })
-    y += 46
-  }
-  c.pages[0].sections[0].elements = els
-  c.pages[0].sections[0].height = Math.max(480, y + 80) // fit the starter content
+  heroEls.push(mk('heading', { x: 60, y, w: W - 120, content: name, style: { fontSize: nameSize, color: '#ffffff', bold: true, align: 'center' } }))
+  y += nameH + 14
+  heroEls.push(mk('text', { x: 100, y, w: W - 200, content: [council, 'Caraga State University'].filter(Boolean).join('  ·  '), style: { fontSize: 16, color: GOLD, bold: true, align: 'center' } }))
+  y += 24 + 28
+  const bw = 200, gap = 20
+  let bx = W / 2 - (buttons.length * bw + (buttons.length - 1) * gap) / 2
+  buttons.forEach((b) => {
+    heroEls.push(mk('button', { x: Math.round(bx), y, w: bw, h: 50, content: b.content, href: b.href, style: { fontSize: 16, radius: 999, ...b.style } }))
+    bx += bw + gap
+  })
+  hero.elements = heroEls
+
+  // About: gold accent line, heading, full description (section sized to fit it).
+  const about = newCanvasSection(320)
+  about.anchor = 'about'
+  about.background = { type: 'color', color: '#ffffff', image: null }
+  const desc = org.description || `${name} is a recognized student organization at Caraga State University.`
+  const descH = textHeight(desc, 17, 760)
+  about.elements = [
+    mk('shape', { shape: 'rect', x: 70, y: 64, w: 56, h: 5, style: { bg: GOLD, radius: 3 } }),
+    mk('heading', { x: 70, y: 84, w: 760, content: 'About us', style: { fontSize: 34, color: GREEN, bold: true, align: 'left' } }),
+    mk('text', { x: 70, y: 148, w: 760, content: desc, style: { fontSize: 17, color: '#334155', bold: false, align: 'left' } }),
+  ]
+  about.height = Math.max(300, 148 + descH + 80)
+
+  const navLinks = [{ label: 'About', href: '#about' }]
+  if (org.fb_page_link) navLinks.push({ label: 'Facebook', href: org.fb_page_link })
+
+  c.accent = '#24b800'
+  c.sectionGap = 0
+  c.background = { type: 'color', color: '#eef2ec', image: null }
+  c.pages[0].sections = [
+    // Header/footer paint their whole section, so there's no seam between sections.
+    { ...newComponentSection('header', { ...orgHeaderProps(org, c.pages), links: navLinks, bg: GREEN, color: '#ffffff' }), background: { type: 'color', color: GREEN, image: null } },
+    hero,
+    about,
+    // Footer content height (the builder re-measures it once a rep opens the page).
+    { ...newComponentSection('footer', { ...orgFooterProps(org), bg: '#072c00', color: '#e2e8f0' }), height: org.fb_page_link ? 116 : 84, background: { type: 'color', color: '#072c00', image: null } },
+  ]
   return c
 }
 

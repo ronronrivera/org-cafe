@@ -56,7 +56,7 @@ const CanvasElement = ({ el, editable = false, positioned = true, onMeasure }) =
         alt=""
         draggable={false}
         onLoad={onMeasure && ((e) => e.currentTarget.naturalWidth && onMeasure(e.currentTarget.naturalHeight / e.currentTarget.naturalWidth))}
-        style={{ ...base, height: elHeight(el) ?? 'auto', borderRadius: s.radius ?? 8, objectFit: 'cover', userSelect: 'none' }}
+        style={{ ...base, height: elHeight(el) ?? 'auto', borderRadius: s.radius ?? 8, objectFit: s.fit === 'contain' ? 'contain' : 'cover', userSelect: 'none' }}
       />
     ) : (
       <div style={{ ...base, height: 160, borderRadius: s.radius ?? 8 }} className="flex items-center justify-center bg-slate-100 text-xs text-slate-400">
