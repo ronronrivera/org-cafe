@@ -136,12 +136,17 @@ export async function updatePassword(currentPassword, newPassword) {
  * token refresh, and if called reactively on every auth event it creates a
  * refresh loop. The RPCs run against the current session automatically (or as
  * anon, in which case they return false/null). Call this only when signed in.
+ *
+ * Throws if either RPC fails (e.g. expired JWT mid-refresh, network blip), so a
+ * transient error is never mistaken for "this user has no role".
  */
 export async function getCurrentRole() {
-  const { data: isAdmin } = await supabase.rpc('is_admin')
+  const { data: isAdmin, error: adminError } = await supabase.rpc('is_admin')
+  if (adminError) throw adminError
   if (isAdmin) return 'admin'
 
-  const { data: orgId } = await supabase.rpc('get_user_org_id')
+  const { data: orgId, error: orgError } = await supabase.rpc('get_user_org_id')
+  if (orgError) throw orgError
   if (orgId) return 'org_rep'
 
   return null

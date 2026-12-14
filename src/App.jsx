@@ -66,6 +66,9 @@ const App = () => {
   // previous (logged-out) role — that race used to bounce /admin and
   // /dashboard/builder to Home on reload or direct link.
   const [roleUserId, setRoleUserId] = useState(undefined)
+  // Bumped on token refresh so a role lookup that failed (e.g. because the JWT
+  // had expired while the tab was idle) gets another try with the fresh token.
+  const [roleCheck, setRoleCheck] = useState(0)
 
   // Supabase auth state is the source of truth for whether someone is logged in.
   useEffect(() => {
@@ -73,28 +76,44 @@ const App = () => {
       setSession(data.session)
       setAuthReady(true)
     })
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, newSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
       setSession(newSession)
+      if (event === 'TOKEN_REFRESHED') setRoleCheck((n) => n + 1)
     })
     return () => sub.subscription.unsubscribe()
   }, [])
 
-  // Resolve role when the user changes (stable id avoids refresh loops).
+  // Resolve role when the user changes (stable id avoids refresh loops). RPC
+  // errors are retried with backoff instead of being treated as "no role" —
+  // caching a null role used to bounce /dashboard to Home until a fresh tab.
   const userId = session?.user?.id ?? null
   const roleResolved = authReady && roleUserId === userId
   useEffect(() => {
     let active = true
-    ;(async () => {
-      const r = userId ? await getCurrentRole() : null
+    let timer
+    const resolve = async (attempt) => {
+      let r = null
+      if (userId) {
+        try {
+          r = await getCurrentRole()
+        } catch {
+          if (active && attempt < 5) {
+            timer = setTimeout(() => resolve(attempt + 1), 500 * 2 ** attempt)
+            return
+          }
+        }
+      }
       if (active) {
         setRole(r)
         setRoleUserId(userId)
       }
-    })()
+    }
+    resolve(0)
     return () => {
       active = false
+      clearTimeout(timer)
     }
-  }, [userId])
+  }, [userId, roleCheck])
 
   const handleLogout = async () => {
     await signOut()
