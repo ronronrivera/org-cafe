@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import Navbar from './components/Navbar'
@@ -66,9 +66,14 @@ const App = () => {
   // previous (logged-out) role — that race used to bounce /admin and
   // /dashboard/builder to Home on reload or direct link.
   const [roleUserId, setRoleUserId] = useState(undefined)
-  // Bumped on token refresh so a role lookup that failed (e.g. because the JWT
+  // Bumped on token refresh so a role lookup that FAILED (e.g. because the JWT
   // had expired while the tab was idle) gets another try with the fresh token.
   const [roleCheck, setRoleCheck] = useState(0)
+  // Only re-check after a failure. Re-checking on every refresh is a loop when
+  // the device clock is wrong: each check sees an "expired" token, refreshes,
+  // fires TOKEN_REFRESHED, checks again… until Supabase rejects the reused
+  // refresh token and signs the user out (looked like "login, then kicked out").
+  const roleFailed = useRef(false)
 
   // Supabase auth state is the source of truth for whether someone is logged in.
   useEffect(() => {
@@ -78,7 +83,10 @@ const App = () => {
     })
     const { data: sub } = supabase.auth.onAuthStateChange((event, newSession) => {
       setSession(newSession)
-      if (event === 'TOKEN_REFRESHED') setRoleCheck((n) => n + 1)
+      if (event === 'TOKEN_REFRESHED' && roleFailed.current) {
+        roleFailed.current = false
+        setRoleCheck((n) => n + 1)
+      }
     })
     return () => sub.subscription.unsubscribe()
   }, [])
@@ -101,6 +109,7 @@ const App = () => {
             timer = setTimeout(() => resolve(attempt + 1), 500 * 2 ** attempt)
             return
           }
+          roleFailed.current = true // let the next token refresh retry once
         }
       }
       if (active) {

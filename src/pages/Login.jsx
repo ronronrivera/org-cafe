@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { User, Eye, EyeOff } from 'lucide-react'
 import lcoLogo from '../assets/lco-logo.png'
-import { signInAsAdmin, signInAsOrgRep } from '../lib/auth'
+import { signInAsAdmin, signInAsOrgRep, takeLoginError } from '../lib/auth'
 import HeroBackground from '../components/HeroBackground'
 
 // Both roles authenticate through Supabase Auth (SRS §3.3, §3.4). This is the
@@ -18,7 +18,8 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false)
   const [identifier, setIdentifier] = useState('')
   const [password, setPassword] = useState('')
-  const [error, setError] = useState('')
+  // A failed role check can bounce back here after a remount — show its message.
+  const [error, setError] = useState(() => takeLoginError() || '')
   const [loading, setLoading] = useState(false)
 
   const isOrgRep = role === 'org_rep'
@@ -36,6 +37,7 @@ const Login = () => {
 
     setLoading(false)
     if (authError) {
+      takeLoginError() // shown right here, so don't show it again on the next visit
       setError(authError)
       return
     }

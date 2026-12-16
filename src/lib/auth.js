@@ -1,5 +1,26 @@
 import { supabase } from './supabaseClient'
 
+// A login that fails AFTER the password check (role lookup) signs the user back
+// out. By then the app has already swapped the login page out for a redirect,
+// so the message is kept here and shown when the login page mounts again.
+let pendingLoginError = null
+export const takeLoginError = () => {
+  const e = pendingLoginError
+  pendingLoginError = null
+  return e
+}
+
+// Role-check failure → user-facing message. An "expired" token right after
+// logging in almost always means the device clock is wrong.
+const roleCheckError = (err, what) => {
+  const expired = /jwt expired|token.*expired|invalid jwt/i.test(err?.message || '')
+  const msg = expired
+    ? `Could not verify ${what}: your login was rejected as expired. Check that your computer's date, time and time zone are correct, then try again.`
+    : `Could not verify ${what}${err?.message ? ` (${err.message})` : ''}. Please try again.`
+  pendingLoginError = msg
+  return msg
+}
+
 /**
  * Sign in an administrator (LCO/OSAS).
  *
@@ -28,13 +49,15 @@ export async function signInAsAdmin(email, password) {
   const { data: isAdmin, error: rpcError } = await supabase.rpc('is_admin')
 
   if (rpcError) {
+    const msg = roleCheckError(rpcError, 'admin privileges')
     await supabase.auth.signOut()
-    return { user: null, error: 'Could not verify admin privileges. Please try again.' }
+    return { user: null, error: msg }
   }
 
   if (!isAdmin) {
+    pendingLoginError = 'This account does not have administrator access.'
     await supabase.auth.signOut()
-    return { user: null, error: 'This account does not have administrator access.' }
+    return { user: null, error: pendingLoginError }
   }
 
   return { user: data.user, error: null }
@@ -60,12 +83,14 @@ export async function signInAsOrgRep(email, password) {
 
   const { data: orgId, error: rpcError } = await supabase.rpc('get_user_org_id')
   if (rpcError) {
+    const msg = roleCheckError(rpcError, 'organization access')
     await supabase.auth.signOut()
-    return { user: null, orgId: null, error: 'Could not verify organization access. Please try again.' }
+    return { user: null, orgId: null, error: msg }
   }
   if (!orgId) {
+    pendingLoginError = 'This account is not linked to an organization.'
     await supabase.auth.signOut()
-    return { user: null, orgId: null, error: 'This account is not linked to an organization.' }
+    return { user: null, orgId: null, error: pendingLoginError }
   }
   return { user: data.user, orgId, error: null }
 }
